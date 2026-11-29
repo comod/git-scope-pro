@@ -69,9 +69,10 @@ public final class ChangeNavigationService {
         this.project = project;
     }
 
-    /** Continues navigation from this file, which the tree opened. */
-    public void setLastNavigatedFile(String path) {
-        lastNavigatedFile = path;
+    /** Continues navigation from this file, which the tree opened, unless navigation never visits it. */
+    public void setLastNavigatedFile(@NotNull VirtualFile file) {
+        if (!isNavigable(file)) return;
+        lastNavigatedFile = file.getPath();
         lastNavigatedLine = -1;
     }
 
@@ -103,7 +104,7 @@ public final class ChangeNavigationService {
         Map<String, Change> scope = scopeChanges, local = localChanges;
         Predicate<String> hidden = path -> reviewed.hidesReviewed()
                 && reviewed.isReviewed(model, scope.getOrDefault(path, local.get(path)));
-        List<String> all = orderedFiles(scopeChanges, localChanges, hidden);
+        List<String> all = orderedFiles(scopeChanges, localChanges);
         List<String> files = new ArrayList<>(all);
         if (GitScopeSettings.getInstance().isNavigationSkipsHiddenFiles()) files.removeIf(hidden);
         if (files.isEmpty()) {
@@ -165,7 +166,10 @@ public final class ChangeNavigationService {
 
         String scopeName = scopeDisplayName(viewService);
         final String path = targetPath;
-        final String signature = changeSignature(change);
+        ReviewTarget reviewTarget = project.getService(ReviewedFilesService.class)
+                .target(viewService.getCurrent().getTargetBranchMap(), change);
+        // The scope is part of it: the diff marks the file as viewed in the scope it was opened from.
+        final String signature = changeSignature(change) + (reviewTarget == null ? "" : "|" + reviewTarget.scope());
         ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;
 
@@ -188,7 +192,7 @@ public final class ChangeNavigationService {
             }
             openDiffFiles.remove(path);
 
-            var producer = utils.ScopeDiff.buildProducer(project, change, scopeName);
+            var producer = utils.ScopeDiff.buildProducer(project, change, scopeName, reviewTarget);
             if (producer == null) return;
             var chain = com.intellij.diff.chains.SimpleDiffRequestChain.fromProducer(producer);
             String title = new java.io.File(path).getName();
@@ -425,8 +429,7 @@ public final class ChangeNavigationService {
      *
      * <p>Entries that cannot be opened are left out — see {@link #navigable}.
      */
-    private List<String> orderedFiles(Map<String, Change> scopeChanges, Map<String, Change> localChanges,
-                                      Predicate<String> hidden) {
+    private List<String> orderedFiles(Map<String, Change> scopeChanges, Map<String, Change> localChanges) {
         java.util.TreeSet<String> changedFiles = new java.util.TreeSet<>(FileTreeOrder.INSTANCE);
         changedFiles.addAll(scopeChanges.keySet());
         changedFiles.addAll(localChanges.keySet());
@@ -441,12 +444,8 @@ public final class ChangeNavigationService {
         }
 
         java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
-        java.util.TreeSet<String> hiddenFiles = new java.util.TreeSet<>(changedFiles);
-        hiddenFiles.removeIf(hidden.negate());
         for (String path : displayed) {
-            if (!changedFiles.contains(path)) continue;
-            ordered.addAll(hiddenFiles.headSet(path));
-            ordered.add(path);
+            if (changedFiles.contains(path)) ordered.add(path);
         }
         ordered.addAll(changedFiles);
         return navigable(ordered);
@@ -474,11 +473,15 @@ public final class ChangeNavigationService {
         List<String> result = new ArrayList<>(paths.size());
         for (String path : paths) {
             VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
-            if (file != null && file.isValid() && !file.isDirectory() && !isBinary(file)) {
+            if (file != null && isNavigable(file)) {
                 result.add(path);
             }
         }
         return result;
+    }
+
+    private static boolean isNavigable(@NotNull VirtualFile file) {
+        return file.isValid() && !file.isDirectory() && !isBinary(file);
     }
 
     /** File type resolution touches the VFS, so never let a failure here abort navigation. */

@@ -6,6 +6,10 @@ import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.ChangesUtil;
 import com.intellij.openapi.vcs.changes.ContentRevision;
+import com.intellij.openapi.vcs.changes.ui.ChangesBrowserNode;
+import com.intellij.openapi.vcs.changes.ui.ChangesGroupingPolicyFactory;
+import com.intellij.openapi.vcs.changes.ui.TreeModelBuilder;
+import com.intellij.openapi.vcs.changes.ui.VcsTreeModelData;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.util.concurrency.AppExecutorUtil;
@@ -25,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public class VcsTree extends JPanel {
@@ -100,27 +105,39 @@ public class VcsTree extends JPanel {
     }
 
     /**
-     * Paths of the displayed changes, in the order the tree shows them.
+     * Supplies the paths of the changes in the order the tree shows them. Call this on the EDT and the
+     * supplier on a background thread.
      *
      * <p>Change navigation follows this rather than sorting paths itself, because the order depends
      * on the tree's grouping — by module, repository or directory, switchable from the toolbar — and
      * only the tree knows which is active. Grouping by module, for example, puts a repository-root
      * file after the files of a nested source module, which no path comparison would reproduce.
      *
-     * <p>Returns an empty list when the tool window has not built its tree yet; navigation then
+     * <p>Hidden reviewed files are included at the place they have when shown, so navigation can
+     * continue from one. The displayed tree lacks them, so then the full tree is built off screen with
+     * the same grouping.
+     *
+     * <p>Supplies an empty list when the tool window has not built its tree yet; navigation then
      * falls back to plain file-tree ordering.
      */
-    public List<String> getDisplayOrderedPaths() {
-        if (currentBrowser == null) return Collections.emptyList();
+    public Supplier<List<String>> displayOrder() {
+        if (currentBrowser == null) return Collections::emptyList;
 
-        List<String> paths = new ArrayList<>();
-        // traverse() is a pre-order DFS of the tree model, i.e. exactly the displayed order.
-        for (Change change : com.intellij.openapi.vcs.changes.ui.VcsTreeModelData
-                .all(currentBrowser.getViewer())
-                .userObjects(Change.class)) {
-            paths.add(ChangesUtil.getFilePath(change).getPath());
+        if (!currentBrowser.hasHiddenFiles()) {
+            // A pre-order DFS of the tree model, i.e. exactly the displayed order.
+            List<String> shown = paths(VcsTreeModelData.all(currentBrowser.getViewer()).userObjects(Change.class));
+            return () -> shown;
         }
-        return paths;
+        ChangesGroupingPolicyFactory grouping = currentBrowser.getGrouping();
+        List<Change> changes = new ArrayList<>(currentBrowser.getScopeChanges());
+        return () -> {
+            Object root = TreeModelBuilder.buildFromChanges(project, grouping, changes, null).getRoot();
+            return paths(((ChangesBrowserNode<?>) root).getAllObjectsUnder(Change.class));
+        };
+    }
+
+    private static List<String> paths(List<Change> changes) {
+        return changes.stream().map(change -> ChangesUtil.getFilePath(change).getPath()).toList();
     }
 
     public void refreshReviewed() {
@@ -228,8 +245,8 @@ public class VcsTree extends JPanel {
         if (shouldSkipUpdate(changes)) {
             LOG.debug("VcsTree.update() SKIPPED - changes match last update (size: " +
                      (changes != null ? changes.size() : "null") + ")");
-            // The scope or the files can change with the same paths, so redraw the marks.
-            refreshReviewed();
+            // The base or the files can change with the same paths, so redraw the marks.
+            if (currentBrowser != null && changes != null) currentBrowser.refreshReviewed(new ArrayList<>(changes));
             return;
         }
 

@@ -22,6 +22,7 @@ import git4idea.repo.GitRepository;
 import model.TargetBranchMap;
 import org.jetbrains.annotations.NotNull;
 import service.GitService;
+import service.ReviewedFilesService;
 import state.State;
 import system.Defs;
 import utils.PlatformApiReflection;
@@ -218,6 +219,7 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
                                 + ", scope=" + _scopeChanges.size() + ", local=" + _localChanges.size()
                                 + ", failedRepos=" + errorRepos.size());
                     }
+                    currentProject.getService(ReviewedFilesService.class).verify(targetBranchByRepo, _changes);
                     result = new ChangesResult(_changes, _scopeChanges, _localChanges);
                 }
                 } finally {

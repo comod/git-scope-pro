@@ -199,17 +199,25 @@ public final class ToolWindowService implements ToolWindowServiceInterface, Disp
     public java.util.List<String> getDisplayOrderedPaths() {
         /* The tree is a Swing component, so reading its model belongs on the EDT; callers (change
          * navigation) run on background threads and should not have to know that. */
-        java.util.List<String> paths = new java.util.ArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<java.util.function.Supplier<java.util.List<String>>> order =
+                new java.util.concurrent.atomic.AtomicReference<>(java.util.List::of);
         ApplicationManager.getApplication().invokeAndWait(() -> {
             if (project.isDisposed()) return;
             try {
                 VcsTree vcsTree = getVcsTree();
-                if (vcsTree != null) paths.addAll(vcsTree.getDisplayOrderedPaths());
+                if (vcsTree != null) order.set(vcsTree.displayOrder());
             } catch (Exception e) {
                 LOG.debug("Could not read the tool window's display order", e);
             }
         }, ModalityState.any());
-        return paths;
+        try {
+            return order.get().get();
+        } catch (com.intellij.openapi.progress.ProcessCanceledException e) {
+            throw e;
+        } catch (Exception e) {
+            LOG.debug("Could not build the tool window's display order", e);
+            return java.util.List.of();
+        }
     }
 
     @Override

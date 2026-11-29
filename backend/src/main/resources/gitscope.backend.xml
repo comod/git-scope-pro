@@ -39,6 +39,7 @@
                 displayName="Git Scope"/>
 
         <postStartupActivity implementation="listener.BackendStartupActivity"/>
+        <editorFactoryDocumentListener implementation="listener.MyDocumentListener"/>
 
         <projectService serviceImplementation="state.State"/>
         <projectService serviceImplementation="service.ReviewedFilesService"/>

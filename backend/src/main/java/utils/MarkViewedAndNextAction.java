@@ -12,11 +12,12 @@ import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.ChangesUtil;
-import model.MyModel;
 import org.jetbrains.annotations.NotNull;
+import service.ReviewTarget;
 import service.ReviewedFilesService;
-import service.ViewService;
 import state.State;
+
+import java.util.List;
 
 /**
  * Diff toolbar button: marks the file shown in the diff as viewed, then moves to the next file of
@@ -26,11 +27,13 @@ import state.State;
 public final class MarkViewedAndNextAction extends DumbAwareAction {
 
     private final Change change;
+    private final ReviewTarget target;
 
-    public MarkViewedAndNextAction(@NotNull Change change) {
+    public MarkViewedAndNextAction(@NotNull Change change, @NotNull ReviewTarget target) {
         super("Mark as Viewed and Go to Next File", "Mark this file as viewed and open the next file",
                 AllIcons.Actions.Checked);
         this.change = change;
+        this.target = target;
     }
 
     @Override
@@ -45,8 +48,7 @@ public final class MarkViewedAndNextAction extends DumbAwareAction {
         Project project = e.getProject();
         if (project == null) return;
         ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
-        MyModel model = project.getService(ViewService.class).getCurrent();
-        reviewed.setReviewed(model, change, true);
+        reviewed.setReviewed(List.of(target), true);
 
         DiffContext context = e.getData(DiffDataKeys.DIFF_CONTEXT);
         ScopeDiffChain chain = context == null ? null : context.getUserData(ScopeDiffChain.KEY);

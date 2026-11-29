@@ -19,6 +19,7 @@ import com.intellij.openapi.vcs.changes.ContentRevision;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.CurrentContentRevision;
 import model.MyModel;
+import service.ReviewTarget;
 import service.ReviewedFilesService;
 import service.ViewService;
 import state.State;
@@ -125,7 +126,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         getViewer().setEmptyText(hiddenCount > 0 ? getHiddenFilesText() : noDifferencesText);
         getToolbar().updateActionsAsync();
         if (refresh && reviewMode == getViewer().isShowCheckboxes() && shown.equals(shownChanges)
-                && included.equals(lastIncluded)) return;
+                && baseRevisions(shown).equals(baseRevisions(shownChanges)) && included.equals(lastIncluded)) return;
         shownChanges = shown;
         /* Check the files after the rebuild: a tree reset with checked files collapses the other folders
          * and selects a checked file. lastIncluded follows each step, so the listener writes no mark. */
@@ -135,9 +136,30 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         getViewer().invokeAfterRefresh(() -> getViewer().setIncludedChanges(lastIncluded = included));
     }
 
+    /** Equal changes only have the same paths; their bases can differ. */
+    private static List<VcsRevisionNumber> baseRevisions(List<Change> changes) {
+        return ContainerUtil.map(changes, c -> c.getBeforeRevision() == null ? VcsRevisionNumber.NULL
+                : c.getBeforeRevision().getRevisionNumber());
+    }
+
     /** The number of reviewed files kept out of the tree, for example "3 hidden files". */
     public @NotNull String getHiddenFilesText() {
         return hiddenCount + " " + StringUtil.pluralize("hidden file", hiddenCount);
+    }
+
+    /** The changes in the scope, including hidden ones. */
+    Collection<? extends Change> getScopeChanges() {
+        return allChanges;
+    }
+
+    boolean hasHiddenFiles() {
+        return hiddenCount > 0;
+    }
+
+    /** Takes over changes with the same paths, whose base can have moved, and redisplays the files. */
+    void refreshReviewed(Collection<? extends Change> changes) {
+        allChanges = changes;
+        refreshReviewed();
     }
 
     /** Redisplays the files after marks or review toggles changed. */
@@ -164,8 +186,15 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         Set<Object> checked = new HashSet<>(getViewer().getIncludedSet());
         // Write only the checkboxes the user changed: the others can show older marks than the stored ones.
         List<Change> toggled = ContainerUtil.filter(shownChanges, c -> checked.contains(c) != lastIncluded.contains(c));
-        toggled.forEach(c -> reviewed.setReviewed(model, c, checked.contains(c)));
+        List<ReviewTarget> marked = new ArrayList<>();
+        List<ReviewTarget> unmarked = new ArrayList<>();
+        for (Change change : toggled) {
+            ReviewTarget target = reviewed.target(model.getTargetBranchMap(), change);
+            if (target != null) (checked.contains(change) ? marked : unmarked).add(target);
+        }
         lastIncluded = checked;
+        reviewed.setReviewed(marked, true);
+        reviewed.setReviewed(unmarked, false);
         if (!toggled.isEmpty() && reviewed.hidesReviewed()) refreshReviewed();
     }
 
@@ -238,7 +267,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
                         VirtualFile file = clickedChange.getVirtualFile();
                         if (file != null && isPreviewTabEnabled(myProject)) {
                             openInPreviewTab(myProject, file);
-                            myProject.getService(service.ChangeNavigationService.class).setLastNavigatedFile(file.getPath());
+                            myProject.getService(service.ChangeNavigationService.class).setLastNavigatedFile(file);
                         }
                     }
                 }
@@ -351,14 +380,16 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     @Override
     protected @Nullable ChangeDiffRequestChain.Producer getDiffRequestProducer(@NotNull Object userObject) {
         if (userObject instanceof Change change) {
+            ReviewTarget reviewTarget = myProject.getService(ReviewedFilesService.class)
+                    .target(myProject.getService(ViewService.class).getCurrent().getTargetBranchMap(), change);
             ChangeDiffRequestChain.Producer producer =
-                    utils.ScopeDiff.buildProducer(myProject, change, getScopeDisplayName());
+                    utils.ScopeDiff.buildProducer(myProject, change, getScopeDisplayName(), reviewTarget);
             if (producer != null) {
                 return producer;
             }
             // Deleted files have no working-tree file to compare: keep the platform diff, with our button.
             if (ChangeDiffRequestProducer.canCreate(myProject, change)) {
-                return ChangeDiffRequestProducer.create(myProject, change, utils.ScopeDiff.diffContext(change));
+                return ChangeDiffRequestProducer.create(myProject, change, utils.ScopeDiff.diffContext(change, reviewTarget));
             }
         }
         return super.getDiffRequestProducer(userObject);
