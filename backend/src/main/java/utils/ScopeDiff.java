@@ -56,7 +56,7 @@ public final class ScopeDiff {
     /** Diff request user data holding the "mark as reviewed" toolbar button for {@code change}, if it can be marked. */
     public static @NotNull Map<Key<?>, Object> diffContext(@NotNull Change change, @Nullable ReviewTarget reviewTarget) {
         if (reviewTarget == null) return Map.of();
-        return Map.<Key<?>, Object>of(DiffUserDataKeys.CONTEXT_ACTIONS,
+        return Map.of(DiffUserDataKeys.CONTEXT_ACTIONS,
                 List.of(new MarkReviewedAndNextAction(change, reviewTarget)));
     }
 

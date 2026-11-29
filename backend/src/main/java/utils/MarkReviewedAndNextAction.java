@@ -3,7 +3,6 @@ package utils;
 import com.intellij.diff.DiffContext;
 import com.intellij.diff.DiffContextEx;
 import com.intellij.diff.tools.util.DiffDataKeys;
-import com.intellij.diff.tools.util.PrevNextFileIterable;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnActionEvent;
@@ -58,22 +57,18 @@ public final class MarkReviewedAndNextAction extends DumbAwareAction {
 
         DiffContext context = e.getData(DiffDataKeys.DIFF_CONTEXT);
         ScopeDiffChain chain = context == null ? null : context.getUserData(ScopeDiffChain.KEY);
-        PrevNextFileIterable files = e.getData(DiffDataKeys.PREV_NEXT_FILE_ITERABLE);
         FilePath file = ChangesUtil.getFilePath(change);
-        boolean removes = chain != null && reviewed.hidesReviewed();
-        if (removes && !chain.isLast(file)) {
+        // Without a chain the diff shows a single file.
+        if (chain != null && !reviewed.hidesReviewed()) {
+            chain.goToNext(file);
+        } else if (chain != null && !chain.isLast(file)) {
             if (chain.remove(file) && context instanceof DiffContextEx contextEx) {
                 // The next file now sits at the index of the removed one.
                 contextEx.reloadDiffRequest();
             }
-        } else if (removes) {
-            // Move first: the index of the last file is out of range once it is removed.
-            if (files != null && files.canGoPrev(false)) {
-                files.goPrev(false);
-                chain.remove(file);
-            }
-        } else if (files != null && files.canGoNext(false)) {
-            files.goNext(false);
+        } else if (chain != null && chain.goToPrevious(file)) {
+            // Only after the move: the index of the last file is out of range once it is removed.
+            chain.remove(file);
         }
 
         // The tree rebuild is slow with many files: let the diff move first.

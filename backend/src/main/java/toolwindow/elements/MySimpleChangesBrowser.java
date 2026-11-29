@@ -37,10 +37,12 @@ import system.Defs;
 import toolwindow.VcsTreeActions;
 
 import javax.swing.*;
+import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
 import java.util.*;
+import java.util.List;
 import java.util.concurrent.*;
 
 public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
@@ -296,7 +298,11 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         JTree tree = getViewer();
         javax.swing.tree.TreePath path = tree.getPathForLocation(e.getX(), e.getY());
         if (path == null) return null;
-        if (getViewer().isShowCheckboxes() && e.getX() < tree.getPathBounds(path).x + checkboxWidth) return null;
+        if (getViewer().isShowCheckboxes()) {
+            Rectangle pathBounds = tree.getPathBounds(path);
+            assert pathBounds != null;
+            if (e.getX() < pathBounds.x + checkboxWidth) return null;
+        }
         Object node = path.getLastPathComponent();
         if (node instanceof com.intellij.openapi.vcs.changes.ui.ChangesBrowserNode<?> cbn) {
             Object userObject = cbn.getUserObject();
@@ -406,13 +412,17 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         return super.getDiffRequestProducer(userObject);
     }
 
+    @Override
+    public void showDiff() {
+        if (getShowDiffActionPreview() != null && getShowDiffActionPreview().performDiffAction()) return;
+        showScopeDiff();
+    }
+
     /**
      * Opens the diff on a chain whose file list shrinks when a file is marked as reviewed (see
      * {@link utils.MarkReviewedAndNextAction}); the platform chain is a fixed copy of the selection.
      */
-    @Override
-    public void showDiff() {
-        if (getShowDiffActionPreview() != null && getShowDiffActionPreview().performDiffAction()) return;
+    public void showScopeDiff() {
         ListSelection<ChangeDiffRequestChain.Producer> producers =
                 VcsTreeModelData.getListSelectionOrAll(getViewer()).map(this::getDiffRequestProducer);
         if (producers.isEmpty()) return;

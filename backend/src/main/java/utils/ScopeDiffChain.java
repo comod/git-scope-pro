@@ -1,10 +1,14 @@
 package utils;
 
 import com.intellij.openapi.ListSelection;
+import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.changes.ui.ChangeDiffRequestChain;
+import com.intellij.util.Consumer;
+import com.intellij.util.containers.ContainerUtil;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +25,8 @@ public final class ScopeDiffChain extends ChangeDiffRequestChain {
 
     private final List<Producer> producers;
     private final int selectedIndex;
+    /** Shows the file at an index; set by the processor that shows this chain. */
+    private @Nullable Consumer<? super Integer> goTo;
 
     public ScopeDiffChain(@NotNull List<? extends Producer> producers, int selectedIndex) {
         super(producers, selectedIndex);
@@ -37,6 +43,35 @@ public final class ScopeDiffChain extends ChangeDiffRequestChain {
     @Override
     public @NotNull ListSelection<? extends Producer> getListSelection() {
         return ListSelection.createAt(producers, Math.max(0, Math.min(selectedIndex, producers.size() - 1)));
+    }
+
+    /** The processor passes how to go to a file each time it builds its toolbar. */
+    @Override
+    public @Nullable AnAction createGoToChangeAction(@NotNull Consumer<? super Integer> onSelected, int defaultSelection) {
+        setGoTo(onSelected);
+        return super.createGoToChangeAction(onSelected, defaultSelection);
+    }
+
+    void setGoTo(@NotNull Consumer<? super Integer> goTo) {
+        this.goTo = goTo;
+    }
+
+    /** Shows the file after this one, if there is one. */
+    public boolean goToNext(@NotNull FilePath file) {
+        return goTo(file, 1);
+    }
+
+    /** Shows the file before this one, if there is one. */
+    public boolean goToPrevious(@NotNull FilePath file) {
+        return goTo(file, -1);
+    }
+
+    private boolean goTo(FilePath file, int offset) {
+        int index = ContainerUtil.indexOf(producers, producer -> file.equals(producer.getFilePath()));
+        int target = index + offset;
+        if (goTo == null || index < 0 || target < 0 || target >= producers.size()) return false;
+        goTo.consume(target);
+        return true;
     }
 
     public boolean isLast(@NotNull FilePath file) {

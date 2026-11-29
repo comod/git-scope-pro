@@ -54,6 +54,8 @@
         <projectService
                 serviceInterface="service.ToolWindowServiceInterface"
                 serviceImplementation="service.ToolWindowService"/>
+        <diff.actions.ShowStandaloneDiffAction.ExtensionProvider
+                implementation="toolwindow.ShowScopeDiffProvider" order="first"/>
         <vcs.fileStatusProvider implementation="implementation.fileStatus.GitScopeFileStatusProvider"/>
         <platform.rpc.backend.remoteApiProvider implementation="rpc.BackendGutterRpcProvider"/>
         <platform.rpc.backend.remoteApiProvider implementation="rpc.BackendUtilRpcProvider"/>

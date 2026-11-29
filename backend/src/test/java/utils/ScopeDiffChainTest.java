@@ -6,6 +6,7 @@ import com.intellij.openapi.vcs.changes.ui.ChangeDiffRequestChain;
 import org.junit.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -49,6 +50,22 @@ public class ScopeDiffChainTest {
         chain.remove(a);
         chain.remove(b);
         assertEquals(0, chain.getListSelection().getSelectedIndex());
+    }
+
+    @Test
+    public void goesToTheNeighbouringFiles() {
+        ScopeDiffChain chain = chain(0, a, b, c);
+        assertFalse("not shown yet", chain.goToNext(a));
+        List<Integer> shown = new ArrayList<>();
+        chain.setGoTo(shown::add);
+        assertTrue(chain.goToNext(a));
+        assertTrue(chain.goToPrevious(c));
+        assertFalse("last file", chain.goToNext(c));
+        assertFalse("first file", chain.goToPrevious(a));
+        assertFalse("not in the chain", chain.goToNext(file("d")));
+        chain.remove(b);
+        assertTrue("index after a removal", chain.goToNext(a));
+        assertEquals(List.of(1, 1, 1), shown);
     }
 
     private static FilePath file(String name) {
