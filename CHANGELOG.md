@@ -9,6 +9,7 @@
     - A file becomes unreviewed when its content or the scope's version of it changes. Marks are saved per branch and
       scope.
     - Hide Reviewed Files leaves only the remaining files in the list, and change navigation skips the hidden ones.
+- Clicking the selected file or folder in the Git Scope window again now unselects it
 
 ## [2026.2.5]
 

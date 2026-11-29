@@ -37,6 +37,7 @@ import system.Defs;
 import toolwindow.VcsTreeActions;
 
 import javax.swing.*;
+import javax.swing.tree.TreePath;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -255,6 +256,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private void addSingleClickPreviewSupport() {
         // Get the changes viewer component (usually a JTree or JList)
         JComponent viewerComponent = getViewer();
+        ClickToDeselect clickToDeselect = ClickToDeselect.install(getViewer());
         viewerComponent.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -268,6 +270,9 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
                     if (e.isShiftDown() || e.isControlDown()) {
                         return; // Let the default selection behavior handle it
                     }
+
+                    // Clicking the selected node again only unselects it.
+                    if (!isOnCheckbox(e) && clickToDeselect.deselect(e)) return;
 
                     /*
                      * Only open when the clicked node is an actual file/change leaf. Clicking a
@@ -292,17 +297,12 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
      * Returns the {@link Change} for the tree node directly under the click point, but only when
      * that node is a file/change leaf. Returns null for directory or grouping nodes (whose user
      * object is not a Change), so clicking a directory does not open a file. Also returns null for a
-     * click on a review checkbox, which only toggles it (same hit test as ChangesTree).
+     * click on a review checkbox, which only toggles it.
      */
     private @Nullable Change getClickedChange(MouseEvent e) {
         JTree tree = getViewer();
         javax.swing.tree.TreePath path = tree.getPathForLocation(e.getX(), e.getY());
-        if (path == null) return null;
-        if (getViewer().isShowCheckboxes()) {
-            Rectangle pathBounds = tree.getPathBounds(path);
-            assert pathBounds != null;
-            if (e.getX() < pathBounds.x + checkboxWidth) return null;
-        }
+        if (path == null || isOnCheckbox(e)) return null;
         Object node = path.getLastPathComponent();
         if (node instanceof com.intellij.openapi.vcs.changes.ui.ChangesBrowserNode<?> cbn) {
             Object userObject = cbn.getUserObject();
@@ -311,6 +311,14 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
             }
         }
         return null;
+    }
+
+    /** Whether the click is on a review checkbox (same hit test as ChangesTree). */
+    private boolean isOnCheckbox(MouseEvent e) {
+        if (!getViewer().isShowCheckboxes()) return false;
+        TreePath path = TreeUtil.getPathForLocation(getViewer(), e.getX(), e.getY());
+        Rectangle bounds = path == null ? null : getViewer().getPathBounds(path);
+        return bounds != null && e.getX() < bounds.x + checkboxWidth;
     }
 
     /**
