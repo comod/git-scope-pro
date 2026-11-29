@@ -64,7 +64,7 @@ built-in speed search — just start typing to narrow down the list.
 
 The toolbar above the change list follows one rule: action icons that operate on the current selection (**Diff**,
 **Select Opened File**) stay on the left, and icons that change how the list is presented (**Group By**, **Show
-Deleted Files**, **Show Untracked Files**) are right-aligned:
+Deleted Files**, **Show Untracked Files**, **Review Mode**, **Hide Reviewed Files**) are right-aligned:
 
 ![](docs/toolbar_toggles.png)
 
@@ -72,6 +72,8 @@ Deleted Files**, **Show Untracked Files**) are right-aligned:
 (unversioned) and locally deleted files show up in the Git Scope view. The initial value for newly opened projects can
 be changed under **Settings → Tools → Git Scope** (see **Settings** below); once a project has been opened, it keeps
 its own toggle state independent of that default.
+
+**Review Mode** and **Hide Reviewed Files** are also per-project toggles, see **Review Mode** below.
 
 Right click on any file will present a number of actions:
 
@@ -86,6 +88,8 @@ Right click on any file will present a number of actions:
   selected scope version of the file (s), and will in many cases leave you with a modified file that no longer show up
   in the Git Scope window since it is identical to the version pointed to by the scope. Commit the files using the
   standard Commit tool window.
+- **Clear Reviewed Marks**: Clears the reviewed marks of all files in the selected scope. Only shown in **Review Mode**
+  (see below)
 
 **Create Patch...**, **Copy as Patch to Clipboard**, and **Rollback...** all apply to the current selection, so you can
 select multiple files (or all files via **Ctrl+A**) and the action will apply to all of them at once.
@@ -142,6 +146,12 @@ Git Scope is well suited for *reviewing* an entire scope — walking through eve
 the same way you would review a pull request, but directly in the editor with full language support (syntax
 highlighting, navigation, inspections).
 
+> **Tip — a good default scope for reviewing pull/merge requests is `main...HEAD`** (or `master...HEAD`, or whichever
+> branch the request targets). Check out the branch to review, add a new scope, check **Only Changes Since Common
+> Ancestor** and select the target branch. The scope then shows what the pull/merge request itself changes, without
+> the commits added to the target branch since. Fetching or pulling new commits on the target branch does not change
+> the scope, as long as they are not merged into the branch you review.
+
 To make this fast and mouse-free, the plugin adds four navigation actions plus a diff action. They ship **without
 default shortcuts** so they never clash with your keymap — assign your own under **Settings → Keymap** (search for "Git
 Scope"):
@@ -177,6 +187,35 @@ A typical review flow:
 > as normal (permanent) tabs; with it on, navigation reuses the preview tab.
 
 ![](docs/preview_tab_setting.png)
+
+![](docs/icon.svg) **Review Mode:**
+
+Turn on **Review Mode** in the Git Scope window toolbar to keep track of which files you have already reviewed. Each
+file gets a checkbox; a checked file is reviewed:
+
+![](docs/review_mode.png)
+
+A file can be marked as reviewed in three ways:
+
+- **Checkbox** — Check the file, or a folder to mark all files in it.
+- **Navigation** — Step through the file with **Next Change** / **Previous Change**. Once you have visited all its
+  changes and move on to another file, it is marked. Editing the file while stepping through it starts it over. On by
+  default, can be turned off under **Settings → Tools → Git Scope**.
+- **Diff** — Press **Mark as Reviewed and Go to Next File** in the toolbar of the scope diff:
+
+![](docs/review_diff.png)
+
+A mark is about the content you reviewed: a file becomes unreviewed as soon as you edit it, and also when it changes
+outside the IDE or when the scope's version of it changes. Marks are saved per branch and scope, so they survive an IDE
+restart and switching branches back and forth.
+
+**Hide Reviewed Files** removes the reviewed files from the list, so only the remaining ones are left. The toolbar shows
+how many files are hidden, and change navigation skips them (this too can be changed in the settings):
+
+![](docs/review_hidden.png)
+
+Use **Clear Reviewed Marks** in the right-click menu to start a scope over, or **Clear All Reviewed Marks** under
+**Settings → Tools → Git Scope** to clear the marks of all scopes in the project.
 
 ![](docs/icon.svg) **Scope:**
 
@@ -245,6 +284,9 @@ Plugin settings are available under **Settings → Tools → Git Scope**:
 | **Fade Git Scope gutter markers** / **Opacity** | When enabled, Git Scope gutter markers are painted semi-transparent at the chosen opacity (20–80%, default 60%), in both merged and separate mode. Off by default. Marker colors themselves are set under **Settings → Editor → Color Scheme → Git Scope**. |
 | **Color files based on Git Scope**              | When enabled (default), file colors in the project tree and editor tabs reflect the active Git Scope status. Disable to use the IDE's default HEAD-based file coloring.                                                        |
 | **Show untracked files** / **Show deleted files** *(Working Tree)* | Initial state of the matching toggle button in the Git Scope window toolbar, applied the first time a project is opened. Already-open projects keep their own toggle state. Off by default.       |
+| **Navigation marks files as reviewed** *(Review)* | When enabled (default), **Next/Previous Change** marks a file as reviewed once it has stepped through all its changes and moves on to another file. Only applies in **Review Mode**. |
+| **Navigation skips reviewed files hidden from the tree** *(Review)* | When enabled (default), change navigation skips the files that **Hide Reviewed Files** removes from the list. |
+| **Clear All Reviewed Marks** *(Review)* | Clears the reviewed marks of all scopes in the current project. The number of marked files is shown next to the button. |
 
 ## Shortcuts (Added by this Plugin)
 
