@@ -67,6 +67,9 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
     /** If true, change navigation skips the reviewed files that "Hide Reviewed Files" removes from the tree. */
     public boolean navigationSkipsHiddenFiles = true;
 
+    /** If true, stepping through all changes of a file in review mode and on to the next file marks it as reviewed. */
+    public boolean navigationMarksReviewed = true;
+
     public static GitScopeSettings getInstance() {
         return ApplicationManager.getApplication().getService(GitScopeSettings.class);
     }
@@ -137,5 +140,13 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
 
     public void setNavigationSkipsHiddenFiles(boolean navigationSkipsHiddenFiles) {
         this.navigationSkipsHiddenFiles = navigationSkipsHiddenFiles;
+    }
+
+    public boolean isNavigationMarksReviewed() {
+        return navigationMarksReviewed;
+    }
+
+    public void setNavigationMarksReviewed(boolean navigationMarksReviewed) {
+        this.navigationMarksReviewed = navigationMarksReviewed;
     }
 }

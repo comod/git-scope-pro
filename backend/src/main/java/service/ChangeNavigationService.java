@@ -62,6 +62,8 @@ public final class ChangeNavigationService {
      */
     private final Map<String, CachedDiff> openDiffFiles = new java.util.concurrent.ConcurrentHashMap<>();
 
+    private final ReviewProgress reviewProgress = new ReviewProgress();
+
     private record CachedDiff(com.intellij.diff.editor.ChainDiffVirtualFile file, String signature) {
     }
 
@@ -251,13 +253,17 @@ public final class ChangeNavigationService {
             List<Integer> lines = changeStartLines(currentFilePath, scopeChanges.get(currentFilePath),
                     localChanges.get(currentFilePath));
             Integer target = forward ? firstLineAfter(lines, caretLine) : firstLineBefore(lines, caretLine);
+            recordStep(currentFilePath, scopeChanges.get(currentFilePath), caretLine);
             if (target != null) {
-                open(currentFilePath, target);
+                open(currentFilePath, target, scopeChanges.get(currentFilePath));
                 return;
             }
+            ReviewTarget finished = steppedThrough(currentFilePath, scopeChanges.get(currentFilePath), lines);
             // Past the last/first change of this file -> move to the adjacent file.
             int nextIdx = wrapIndex(fileIdx + (forward ? 1 : -1), files.size());
             openFileAtEdge(files, scopeChanges, localChanges, nextIdx, forward);
+            // Move first: hiding the marked file rebuilds the tree.
+            if (finished != null) markReviewed(finished);
             return;
         }
 
@@ -296,10 +302,10 @@ public final class ChangeNavigationService {
         if (!lines.isEmpty()) {
             line = firstChange ? lines.get(0) : lines.get(lines.size() - 1);
         }
-        open(path, line);
+        open(path, line, scopeChanges.get(path));
     }
 
-    private void open(String path, int line) {
+    private void open(String path, int line, @Nullable Change scopeChange) {
         VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
         if (file == null) {
             LOG.debug("ChangeNavigation: could not resolve file " + path);
@@ -311,6 +317,7 @@ public final class ChangeNavigationService {
         }
         lastNavigatedFile = path;
         lastNavigatedLine = line;
+        recordStep(path, scopeChange, line);
 
         /*
          * Stepping through changes from the tool window should leave the focus there. Asking for the
@@ -343,6 +350,51 @@ public final class ChangeNavigationService {
         ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;
             toolWindowService.selectFile(file);
+        });
+    }
+
+    // --- Marking files as reviewed ---
+
+    /** Where stepping through the file can set a reviewed mark; null when it should not. */
+    private @Nullable ReviewTarget steppingTarget(@Nullable Change scopeChange) {
+        if (scopeChange == null || !GitScopeSettings.getInstance().isNavigationMarksReviewed()
+                || !project.getService(state.State.class).getReviewModeEnabled()) return null;
+        MyModel model = project.getService(ViewService.class).getCurrent();
+        return project.getService(ReviewedFilesService.class).target(model.getTargetBranchMap(), scopeChange);
+    }
+
+    private void recordStep(String path, @Nullable Change scopeChange, int line) {
+        ReviewTarget target = steppingTarget(scopeChange);
+        if (target != null) reviewProgress.step(target, contentStamp(path), line);
+    }
+
+    /** The target to mark when navigation stepped to all changes of the file; null otherwise. */
+    private @Nullable ReviewTarget steppedThrough(String path, @Nullable Change scopeChange, List<Integer> lines) {
+        ReviewTarget target = steppingTarget(scopeChange);
+        if (target == null) return null;
+        List<Integer> changes = lines;
+        if (lines.isEmpty()) {
+            // Without markers a new or moved file is one change; in a modified file the changes are unknown.
+            if (scopeChange.getType() == Change.Type.MODIFICATION) return null;
+            changes = List.of(0);
+        }
+        return reviewProgress.finish(target, contentStamp(path), changes) ? target : null;
+    }
+
+    private void markReviewed(ReviewTarget target) {
+        ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
+        if (reviewed.isReviewed(target)) return;
+        reviewed.setReviewed(List.of(target), true);
+        ApplicationManager.getApplication().invokeLater(reviewed::refreshTree, project.getDisposed());
+    }
+
+    /** Changes with every edit of the file, saved or not. */
+    private static long contentStamp(String path) {
+        return ApplicationManager.getApplication().runReadAction((Computable<Long>) () -> {
+            VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
+            if (file == null) return -1L;
+            Document document = FileDocumentManager.getInstance().getDocument(file);
+            return document != null ? document.getModificationStamp() : file.getModificationStamp();
         });
     }
 

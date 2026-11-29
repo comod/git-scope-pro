@@ -26,6 +26,7 @@ class GitScopeSettingsPanel {
     private lateinit var scopeFileColorsCheckBox: JBCheckBox
     private lateinit var showUntrackedFilesCheckBox: JBCheckBox
     private lateinit var showDeletedFilesCheckBox: JBCheckBox
+    private lateinit var navigationMarksReviewedCheckBox: JBCheckBox
     private lateinit var navigationSkipsHiddenFilesCheckBox: JBCheckBox
     private lateinit var clearReviewedButton: JButton
     private lateinit var reviewedStatsLabel: JLabel
@@ -83,6 +84,11 @@ class GitScopeSettingsPanel {
             }
         }
         group("Review") {
+            row {
+                navigationMarksReviewedCheckBox = checkBox("Navigation marks files as reviewed")
+                    .comment("In review mode, a file is marked when Next/Previous Change has stepped through all its changes and moves on to another file")
+                    .component
+            }
             row {
                 navigationSkipsHiddenFilesCheckBox = checkBox("Navigation skips reviewed files hidden from the tree").component
             }
@@ -151,4 +157,8 @@ class GitScopeSettingsPanel {
     var isNavigationSkipsHiddenFiles: Boolean
         get() = navigationSkipsHiddenFilesCheckBox.isSelected
         set(value) { navigationSkipsHiddenFilesCheckBox.isSelected = value }
+
+    var isNavigationMarksReviewed: Boolean
+        get() = navigationMarksReviewedCheckBox.isSelected
+        set(value) { navigationMarksReviewedCheckBox.isSelected = value }
 }

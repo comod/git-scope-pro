@@ -43,7 +43,8 @@ public class GitScopeSettingsConfigurable implements Configurable {
             || settingsComponent.isScopeFileColors() != settings.isScopeFileColors()
             || settingsComponent.isShowUntrackedFiles() != settings.isShowUntrackedFiles()
             || settingsComponent.isShowDeletedFiles() != settings.isShowDeletedFiles()
-            || settingsComponent.isNavigationSkipsHiddenFiles() != settings.isNavigationSkipsHiddenFiles();
+            || settingsComponent.isNavigationSkipsHiddenFiles() != settings.isNavigationSkipsHiddenFiles()
+            || settingsComponent.isNavigationMarksReviewed() != settings.isNavigationMarksReviewed();
     }
 
     @Override
@@ -63,6 +64,7 @@ public class GitScopeSettingsConfigurable implements Configurable {
         settings.setShowUntrackedFiles(settingsComponent.isShowUntrackedFiles());
         settings.setShowDeletedFiles(settingsComponent.isShowDeletedFiles());
         settings.setNavigationSkipsHiddenFiles(settingsComponent.isNavigationSkipsHiddenFiles());
+        settings.setNavigationMarksReviewed(settingsComponent.isNavigationMarksReviewed());
 
         if (tabColorsChanged) {
             for (var project : ProjectManager.getInstance().getOpenProjects()) {
@@ -95,6 +97,7 @@ public class GitScopeSettingsConfigurable implements Configurable {
         settingsComponent.setShowUntrackedFiles(settings.isShowUntrackedFiles());
         settingsComponent.setShowDeletedFiles(settings.isShowDeletedFiles());
         settingsComponent.setNavigationSkipsHiddenFiles(settings.isNavigationSkipsHiddenFiles());
+        settingsComponent.setNavigationMarksReviewed(settings.isNavigationMarksReviewed());
     }
 
     @Override
