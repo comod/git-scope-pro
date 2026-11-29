@@ -168,7 +168,7 @@ public final class ChangeNavigationService {
         final String path = targetPath;
         ReviewTarget reviewTarget = project.getService(ReviewedFilesService.class)
                 .target(viewService.getCurrent().getTargetBranchMap(), change);
-        // The scope is part of it: the diff marks the file as viewed in the scope it was opened from.
+        // The scope is part of it: the diff marks the file as reviewed in the scope it was opened from.
         final String signature = changeSignature(change) + (reviewTarget == null ? "" : "|" + reviewTarget.scope());
         ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;

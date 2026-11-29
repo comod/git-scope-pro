@@ -53,11 +53,11 @@ public final class ScopeDiff {
         return ChangeDiffRequestProducer.create(project, modifiedChange, diffContext(change, reviewTarget));
     }
 
-    /** Diff request user data holding the "mark as viewed" toolbar button for {@code change}, if it can be marked. */
+    /** Diff request user data holding the "mark as reviewed" toolbar button for {@code change}, if it can be marked. */
     public static @NotNull Map<Key<?>, Object> diffContext(@NotNull Change change, @Nullable ReviewTarget reviewTarget) {
         if (reviewTarget == null) return Map.of();
         return Map.<Key<?>, Object>of(DiffUserDataKeys.CONTEXT_ACTIONS,
-                List.of(new MarkViewedAndNextAction(change, reviewTarget)));
+                List.of(new MarkReviewedAndNextAction(change, reviewTarget)));
     }
 
     /** Decorates a revision's displayed number with the scope name, e.g. "abc1234 (master)". */

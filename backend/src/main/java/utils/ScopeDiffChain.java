@@ -39,19 +39,17 @@ public final class ScopeDiffChain extends ChangeDiffRequestChain {
         return ListSelection.createAt(producers, Math.max(0, Math.min(selectedIndex, producers.size() - 1)));
     }
 
+    public boolean isLast(@NotNull FilePath file) {
+        return !producers.isEmpty() && file.equals(producers.getLast().getFilePath());
+    }
+
     /**
-     * Removes the file from the chain unless it is the last one: the processor keeps its own index,
-     * which points at the next file after a removal but would be out of range for the last file.
+     * Removes the file from the chain, unless it is the only one. The processor keeps its own index:
+     * after a removal it points at the next file, so it has to leave the last file before that is removed.
      *
      * @return whether the file was removed
      */
-    public boolean removeUnlessLast(@NotNull FilePath file) {
-        for (int i = 0; i < producers.size() - 1; i++) {
-            if (file.equals(producers.get(i).getFilePath())) {
-                producers.remove(i);
-                return true;
-            }
-        }
-        return false;
+    public boolean remove(@NotNull FilePath file) {
+        return producers.size() > 1 && producers.removeIf(producer -> file.equals(producer.getFilePath()));
     }
 }

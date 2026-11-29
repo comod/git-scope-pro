@@ -133,7 +133,15 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         getViewer().setIncludedChanges(lastIncluded = Set.of());
         getViewer().setShowCheckboxes(reviewMode);
         super.setChangesToDisplay(shown, refresh ? ChangesTree.KEEP_NON_EMPTY : getViewer().getTreeStateStrategy());
-        getViewer().invokeAfterRefresh(() -> getViewer().setIncludedChanges(lastIncluded = included));
+        // Read the marks again: the user can toggle checkboxes during the rebuild.
+        getViewer().invokeAfterRefresh(() -> getViewer().setIncludedChanges(lastIncluded = reviewedChanges()));
+    }
+
+    private Set<Object> reviewedChanges() {
+        if (!myProject.getService(State.class).getReviewModeEnabled()) return Set.of();
+        ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
+        MyModel model = myProject.getService(ViewService.class).getCurrent();
+        return new HashSet<>(ContainerUtil.filter(shownChanges, change -> reviewed.isReviewed(model, change)));
     }
 
     /** Equal changes only have the same paths; their bases can differ. */
@@ -188,14 +196,17 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         List<Change> toggled = ContainerUtil.filter(shownChanges, c -> checked.contains(c) != lastIncluded.contains(c));
         List<ReviewTarget> marked = new ArrayList<>();
         List<ReviewTarget> unmarked = new ArrayList<>();
+        boolean failed = false;
         for (Change change : toggled) {
             ReviewTarget target = reviewed.target(model.getTargetBranchMap(), change);
-            if (target != null) (checked.contains(change) ? marked : unmarked).add(target);
+            if (target == null) failed = true;
+            else (checked.contains(change) ? marked : unmarked).add(target);
         }
         lastIncluded = checked;
         reviewed.setReviewed(marked, true);
         reviewed.setReviewed(unmarked, false);
-        if (!toggled.isEmpty() && reviewed.hidesReviewed()) refreshReviewed();
+        // A checkbox without a stored mark goes back to its stored state.
+        if (failed || !toggled.isEmpty() && reviewed.hidesReviewed()) refreshReviewed();
     }
 
     @Override
@@ -396,8 +407,8 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     }
 
     /**
-     * Opens the diff on a chain whose file list shrinks when a file is marked as viewed (see
-     * {@link utils.MarkViewedAndNextAction}); the platform chain is a fixed copy of the selection.
+     * Opens the diff on a chain whose file list shrinks when a file is marked as reviewed (see
+     * {@link utils.MarkReviewedAndNextAction}); the platform chain is a fixed copy of the selection.
      */
     @Override
     public void showDiff() {

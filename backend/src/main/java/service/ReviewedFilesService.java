@@ -80,10 +80,11 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
     /** Whether the file is marked, and neither edited nor found changed by {@link #verify} since. */
     public boolean isReviewed(MyModel model, Change change) {
         ReviewTarget target = target(model.getTargetBranchMap(), change);
-        if (target == null) return false;
-        synchronized (this) {
-            return mark(target) != null && !changed.contains(new MarkKey(target));
-        }
+        return target != null && isReviewed(target);
+    }
+
+    public synchronized boolean isReviewed(@NotNull ReviewTarget target) {
+        return mark(target) != null && !changed.contains(new MarkKey(target));
     }
 
     /**
@@ -295,8 +296,12 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
 
     /** Start of the scope keys of the repository's current branch. */
     private static String branchKey(GitRepository repo) {
+        return branchKey(TargetBranchMap.repoKey(repo), repo.getCurrentBranchName());
+    }
+
+    static @NotNull String branchKey(@NotNull String repoKey, @Nullable String branch) {
         // Detached HEAD or no commit yet: HEAD stands in for the branch, so new commits keep the marks.
-        String source = Objects.requireNonNullElse(repo.getCurrentBranchName(), GitService.BRANCH_HEAD);
-        return TargetBranchMap.repoKey(repo) + "|" + source + "|";
+        String source = Objects.requireNonNullElse(branch, GitService.BRANCH_HEAD);
+        return repoKey + "|" + source + "|";
     }
 }
