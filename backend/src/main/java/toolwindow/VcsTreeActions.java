@@ -2,6 +2,7 @@ package toolwindow;
 
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.actionSystem.*;
+import com.intellij.openapi.actionSystem.ex.ToolbarLabelAction;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.DumbAwareToggleAction;
@@ -9,9 +10,9 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vcs.VcsDataKeys;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.actions.CreatePatchFromChangesAction;
+import com.intellij.openapi.vcs.changes.ui.ChangesBrowserBase;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ide.projectView.ProjectView;
-import com.intellij.util.ArrayUtil;
 import model.MyModel;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -19,12 +20,12 @@ import service.ReviewedFilesService;
 import service.ToolWindowServiceInterface;
 import service.ViewService;
 import state.State;
+import toolwindow.elements.MySimpleChangesBrowser;
 import utils.CustomRollback;
 
+import javax.swing.Icon;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.BiConsumer;
-import java.util.function.Predicate;
 
 public class VcsTreeActions {
     public static class ShowInProjectAction extends AnAction {
@@ -189,55 +190,99 @@ public class VcsTreeActions {
         }
     }
 
-    /** The "Group By" dropdown with a Review section appended. */
-    public static class ViewOptionsGroup extends RightAlignedGroup {
-        private final AnAction[] reviewActions = {
-                new Separator("Review"),
-                new ReviewToggleAction("Enable Review Mode", State::getReviewModeEnabled, State::setReviewModeEnabled, false),
-                new ReviewToggleAction("Hide Reviewed Files", State::getHideReviewedFiles, State::setHideReviewedFiles, true),
-                new DumbAwareAction("Clear Reviewed Marks") {
-                    @Override
-                    public @NotNull ActionUpdateThread getActionUpdateThread() {
-                        return ActionUpdateThread.EDT;
-                    }
+    private abstract static class ReviewToggleAction extends DumbAwareToggleAction implements RightAlignedToolbarAction {
+        ReviewToggleAction(String text, String description, Icon icon) {
+            super(text, description, icon);
+        }
 
-                    @Override
-                    public void update(@NotNull AnActionEvent e) {
-                        e.getPresentation().setEnabled(isReviewMode(e));
-                    }
+        abstract boolean get(State state);
 
-                    @Override
-                    public void actionPerformed(@NotNull AnActionEvent e) {
-                        Project project = e.getProject();
-                        if (project == null) return;
-                        ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
-                        reviewed.clear(project.getService(ViewService.class).getCurrent());
-                        reviewed.refreshTree();
-                    }
-                }
-        };
+        abstract void set(State state, boolean value);
 
-        public ViewOptionsGroup(@NotNull ActionGroup groupBy) {
-            super(groupBy);
+        @Override
+        public @NotNull ActionUpdateThread getActionUpdateThread() {
+            return ActionUpdateThread.EDT;
         }
 
         @Override
-        public AnAction @NotNull [] getChildren(@Nullable AnActionEvent e) {
-            return ArrayUtil.mergeArrays(super.getChildren(e), reviewActions);
+        public boolean isSelected(@NotNull AnActionEvent e) {
+            Project project = e.getProject();
+            return project != null && get(project.getService(State.class));
+        }
+
+        @Override
+        public void setSelected(@NotNull AnActionEvent e, boolean state) {
+            Project project = e.getProject();
+            if (project == null) return;
+            set(project.getService(State.class), state);
+            project.getService(ReviewedFilesService.class).refreshTree();
         }
     }
 
-    private static class ReviewToggleAction extends DumbAwareToggleAction {
-        private final Predicate<State> getter;
-        private final BiConsumer<State, Boolean> setter;
-        private final boolean needsReviewMode;
+    public static class ReviewModeAction extends ReviewToggleAction {
+        public ReviewModeAction() {
+            super("Review Mode", "Show a checkbox on each file to mark it as reviewed", AllIcons.Actions.Checked);
+        }
 
-        ReviewToggleAction(String text, Predicate<State> getter, BiConsumer<State, Boolean> setter,
-                           boolean needsReviewMode) {
-            super(text);
-            this.getter = getter;
-            this.setter = setter;
-            this.needsReviewMode = needsReviewMode;
+        @Override
+        boolean get(State state) {
+            return state.getReviewModeEnabled();
+        }
+
+        @Override
+        void set(State state, boolean value) {
+            state.setReviewModeEnabled(value);
+        }
+    }
+
+    /** Only enabled in review mode. */
+    public static class HideReviewedFilesAction extends ReviewToggleAction {
+        public HideReviewedFilesAction() {
+            super("Hide Reviewed Files", "Hide the files marked as reviewed", AllIcons.Actions.ToggleVisibility);
+        }
+
+        @Override
+        public void update(@NotNull AnActionEvent e) {
+            super.update(e);
+            e.getPresentation().setEnabled(isReviewMode(e));
+        }
+
+        @Override
+        boolean get(State state) {
+            return state.getHideReviewedFiles();
+        }
+
+        @Override
+        void set(State state, boolean value) {
+            state.setHideReviewedFiles(value);
+        }
+    }
+
+    /** Toolbar text counting the reviewed files that "Hide Reviewed Files" keeps out of the tree. */
+    public static class HiddenFilesLabel extends ToolbarLabelAction {
+        @Override
+        public @NotNull ActionUpdateThread getActionUpdateThread() {
+            return ActionUpdateThread.EDT;
+        }
+
+        @Override
+        public void update(@NotNull AnActionEvent e) {
+            super.update(e);
+            Project project = e.getProject();
+            boolean hiding = project != null && project.getService(ReviewedFilesService.class).hidesReviewed();
+            if (hiding && e.getData(ChangesBrowserBase.DATA_KEY) instanceof MySimpleChangesBrowser browser) {
+                e.getPresentation().setText(browser.getHiddenFilesText());
+                e.getPresentation().setVisible(true);
+            } else {
+                e.getPresentation().setVisible(false);
+            }
+        }
+    }
+
+    /** Clears the marks of the current scope. Only shown in review mode. */
+    public static class ClearReviewedMarksAction extends DumbAwareAction {
+        public ClearReviewedMarksAction() {
+            super("Clear Reviewed Marks", "Clear the reviewed marks of all files in this scope", null);
         }
 
         @Override
@@ -247,22 +292,16 @@ public class VcsTreeActions {
 
         @Override
         public void update(@NotNull AnActionEvent e) {
-            super.update(e);
-            e.getPresentation().setEnabled(!needsReviewMode || isReviewMode(e));
+            e.getPresentation().setEnabledAndVisible(isReviewMode(e));
         }
 
         @Override
-        public boolean isSelected(@NotNull AnActionEvent e) {
-            Project project = e.getProject();
-            return project != null && getter.test(project.getService(State.class));
-        }
-
-        @Override
-        public void setSelected(@NotNull AnActionEvent e, boolean state) {
+        public void actionPerformed(@NotNull AnActionEvent e) {
             Project project = e.getProject();
             if (project == null) return;
-            setter.accept(project.getService(State.class), state);
-            project.getService(ReviewedFilesService.class).refreshTree();
+            ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
+            reviewed.clear(project.getService(ViewService.class).getCurrent());
+            reviewed.refreshTree();
         }
     }
 

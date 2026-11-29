@@ -10,6 +10,7 @@ import com.intellij.openapi.actionSystem.Separator;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.fileTypes.INativeFileType;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.VcsException;
 import com.intellij.openapi.vcs.history.VcsRevisionNumber;
@@ -51,6 +52,10 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private AnAction groupByAction;
     private AnAction showUntrackedFilesAction;
     private AnAction showDeletedFilesAction;
+    private AnAction reviewModeAction;
+    private AnAction hideReviewedFilesAction;
+    private AnAction hiddenFilesLabel;
+    private AnAction clearReviewedMarksAction;
     private AnAction showInProjectAction;
     private AnAction rollbackAction;
     private AnAction createPatchAction;
@@ -58,16 +63,22 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private Collection<? extends Change> allChanges = List.of();
     private List<Change> shownChanges = List.of();
     private Set<Object> lastIncluded = Set.of();
+    private int hiddenCount;
+    private final String noDifferencesText = getViewer().getEmptyText().getText();
     private List<Object> expandedBeforeHide;
     private final int checkboxWidth = new JCheckBox().getPreferredSize().width;
 
     private void initializeActions() {
         if (selectOpenedFileAction == null) {
             selectOpenedFileAction = new VcsTreeActions.SelectOpenedFileAction();
-            groupByAction = new VcsTreeActions.ViewOptionsGroup(
+            groupByAction = new VcsTreeActions.RightAlignedGroup(
                     (ActionGroup) ActionManager.getInstance().getAction(ChangesTree.GROUP_BY_ACTION_GROUP));
             showUntrackedFilesAction = new VcsTreeActions.ShowUntrackedFilesAction();
             showDeletedFilesAction = new VcsTreeActions.ShowDeletedFilesAction();
+            reviewModeAction = new VcsTreeActions.ReviewModeAction();
+            hideReviewedFilesAction = new VcsTreeActions.HideReviewedFilesAction();
+            hiddenFilesLabel = new VcsTreeActions.HiddenFilesLabel();
+            clearReviewedMarksAction = new VcsTreeActions.ClearReviewedMarksAction();
             showInProjectAction = new VcsTreeActions.ShowInProjectAction();
             rollbackAction = new VcsTreeActions.RollbackAction();
             createPatchAction = new VcsTreeActions.CreatePatchAction();
@@ -110,6 +121,9 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
             shown.add(change);
             if (isReviewed) included.add(change);
         }
+        hiddenCount = changes.size() - shown.size();
+        getViewer().setEmptyText(hiddenCount > 0 ? getHiddenFilesText() : noDifferencesText);
+        getToolbar().updateActionsAsync();
         if (refresh && reviewMode == getViewer().isShowCheckboxes() && shown.equals(shownChanges)
                 && included.equals(lastIncluded)) return;
         shownChanges = shown;
@@ -119,6 +133,11 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         getViewer().setShowCheckboxes(reviewMode);
         super.setChangesToDisplay(shown, refresh ? ChangesTree.KEEP_NON_EMPTY : getViewer().getTreeStateStrategy());
         getViewer().invokeAfterRefresh(() -> getViewer().setIncludedChanges(lastIncluded = included));
+    }
+
+    /** The number of reviewed files kept out of the tree, for example "3 hidden files". */
+    public @NotNull String getHiddenFilesText() {
+        return hiddenCount + " " + StringUtil.pluralize("hidden file", hiddenCount);
     }
 
     /** Redisplays the files after marks or review toggles changed. */
@@ -160,6 +179,8 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         actions.add(createPatchAction);
         actions.add(copyAsPatchAction);
         actions.add(rollbackAction);
+        actions.add(Separator.getInstance());
+        actions.add(clearReviewedMarksAction);
         return actions;
     }
 
@@ -170,11 +191,14 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         List<AnAction> actions = new ArrayList<>(super.createToolbarActions());
         actions.add(selectOpenedFileAction);
         actions.add(Separator.getInstance());
+        actions.add(hiddenFilesLabel);
         // Right: presentation-changing toggles, right-aligned (see VcsTreeActions.RightAlignedGroup
         // / RightAlignedToolbarAction) so they sit apart from the action icons above.
         actions.add(groupByAction);
         actions.add(showDeletedFilesAction);
         actions.add(showUntrackedFilesAction);
+        actions.add(reviewModeAction);
+        actions.add(hideReviewedFilesAction);
         return actions;
     }
 
