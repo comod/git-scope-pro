@@ -115,7 +115,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         display(changes, false);
     }
 
-    /** A review refresh keeps the tree state and does not rebuild an identical tree. */
+    /** A review refresh keeps the tree state and only sets the checkboxes of an identical tree. */
     private void display(Collection<? extends Change> changes, boolean refresh) {
         allChanges = changes;
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
@@ -133,15 +133,19 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         getViewer().setEmptyText(hiddenCount > 0 ? getHiddenFilesText() : noDifferencesText);
         getToolbar().updateActionsAsync();
         reviewed.refreshDiffs();
-        if (refresh && reviewMode == getViewer().isShowCheckboxes() && shown.equals(shownChanges)
-                && baseRevisions(shown).equals(baseRevisions(shownChanges)) && included.equals(lastIncluded)) return;
-        shownChanges = shown;
-        /* Check the files after the rebuild: a tree reset with checked files collapses the other folders
-         * and selects a checked file. lastIncluded follows each step, so the listener writes no mark. */
-        getViewer().setIncludedChanges(lastIncluded = Set.of());
-        getViewer().setShowCheckboxes(reviewMode);
-        super.setChangesToDisplay(shown, refresh ? ChangesTree.KEEP_NON_EMPTY : getViewer().getTreeStateStrategy());
-        // Read the marks again: the user can toggle checkboxes during the rebuild.
+        boolean sameTree = refresh && reviewMode == getViewer().isShowCheckboxes() && shown.equals(shownChanges)
+                && baseRevisions(shown).equals(baseRevisions(shownChanges));
+        if (sameTree && included.equals(lastIncluded)) return;
+        if (!sameTree) {
+            shownChanges = shown;
+            /* A tree reset with checked files collapses the other folders and selects a checked file. A refresh
+             * resets only an empty tree, so it keeps the checkboxes, which would flicker otherwise. */
+            if (!refresh) getViewer().setIncludedChanges(lastIncluded = Set.of());
+            getViewer().setShowCheckboxes(reviewMode);
+            super.setChangesToDisplay(shown, refresh ? ChangesTree.KEEP_NON_EMPTY : getViewer().getTreeStateStrategy());
+        }
+        /* Read the marks again: the user can toggle checkboxes during the rebuild. lastIncluded follows
+         * each step, so the listener writes no mark. */
         getViewer().invokeAfterRefresh(() -> getViewer().setIncludedChanges(lastIncluded = reviewedChanges()));
     }
 
