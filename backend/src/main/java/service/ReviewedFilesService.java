@@ -26,10 +26,12 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import system.Defs;
 import toolwindow.elements.VcsTree;
+import utils.ScopeDiffChain;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Predicate;
 
 /** Files marked as reviewed in the Git Scope tree, per repository and scope (#120). */
 @State(name = "GitScopeReviewedFiles", storages = @Storage(StoragePathMacros.WORKSPACE_FILE))
@@ -55,6 +57,8 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
     private final Set<MarkKey> changed = new HashSet<>();
     /** Marks that are about unsaved edits, until the IDE saved them. */
     private final Set<MarkKey> unsaved = new HashSet<>();
+    /** The diffs that can be open. */
+    private final Set<ScopeDiffChain> diffs = Collections.newSetFromMap(new WeakHashMap<>());
 
     public ReviewedFilesService(Project project) {
         this.project = project;
@@ -75,6 +79,11 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
     public boolean hidesReviewed() {
         state.State toggles = project.getService(state.State.class);
         return toggles.getReviewModeEnabled() && toggles.getHideReviewedFiles();
+    }
+
+    /** The files that "Hide Reviewed Files" hides now. */
+    public @NotNull Predicate<ReviewTarget> hiddenFiles() {
+        return hidesReviewed() ? this::isReviewed : target -> false;
     }
 
     /** Whether the file is marked, and neither edited nor found changed by {@link #verify} since. */
@@ -245,8 +254,21 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
         return data.scopes.size() + " scopes, " + files + " files";
     }
 
-    /** Redraws the Git Scope tree after marks or review toggles changed. */
+    /** Keeps the files of the diff up to date with {@link #hiddenFiles} while it is open. On the EDT. */
+    public void addDiff(@NotNull ScopeDiffChain diff) {
+        diffs.add(diff);
+    }
+
+    /** Updates the files of the open diffs after marks or review toggles changed. On the EDT. */
+    public void refreshDiffs() {
+        if (diffs.isEmpty()) return;
+        Predicate<ReviewTarget> hidden = hiddenFiles();
+        for (ScopeDiffChain diff : new ArrayList<>(diffs)) diff.update(hidden);
+    }
+
+    /** Redraws the Git Scope tree, and updates the open diffs, after marks or review toggles changed. */
     public void refreshTree() {
+        refreshDiffs();
         ToolWindowServiceInterface toolWindowService = project.getService(ToolWindowServiceInterface.class);
         VcsTree tree = toolWindowService == null ? null : toolWindowService.getVcsTree();
         if (tree != null) tree.refreshReviewed();

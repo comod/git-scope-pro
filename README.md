@@ -210,7 +210,8 @@ outside the IDE or when the scope's version of it changes. Marks are saved per b
 restart and switching branches back and forth.
 
 **Hide Reviewed Files** removes the reviewed files from the list, so only the remaining ones are left. The toolbar shows
-how many files are hidden, and change navigation skips them (this too can be changed in the settings):
+how many files are hidden, and change navigation skips them (this too can be changed in the settings). An open diff
+follows along: a file leaves it when it is marked as reviewed, and returns when the mark is cleared.
 
 ![](docs/review_hidden.png)
 

@@ -25,8 +25,11 @@ import service.ViewService;
 import state.State;
 import com.intellij.openapi.vcs.changes.actions.diff.ChangeDiffRequestProducer;
 import com.intellij.openapi.vcs.changes.ui.ChangeDiffRequestChain;
+import com.intellij.openapi.vcs.changes.ui.ChangesBrowserNode;
+import com.intellij.openapi.vcs.changes.ui.ChangesGroupingPolicyFactory;
 import com.intellij.openapi.vcs.changes.ui.ChangesTree;
 import com.intellij.openapi.vcs.changes.ui.SimpleAsyncChangesBrowser;
+import com.intellij.openapi.vcs.changes.ui.TreeModelBuilder;
 import com.intellij.openapi.vcs.changes.ui.VcsTreeModelData;
 import com.intellij.util.containers.ContainerUtil;
 import com.intellij.util.ui.tree.TreeUtil;
@@ -45,6 +48,7 @@ import java.awt.event.MouseEvent;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.function.Supplier;
 
 public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private static final com.intellij.openapi.diagnostic.Logger LOG = Defs.getLogger(MySimpleChangesBrowser.class);
@@ -128,6 +132,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         hiddenCount = changes.size() - shown.size();
         getViewer().setEmptyText(hiddenCount > 0 ? getHiddenFilesText() : noDifferencesText);
         getToolbar().updateActionsAsync();
+        reviewed.refreshDiffs();
         if (refresh && reviewMode == getViewer().isShowCheckboxes() && shown.equals(shownChanges)
                 && baseRevisions(shown).equals(baseRevisions(shownChanges)) && included.equals(lastIncluded)) return;
         shownChanges = shown;
@@ -158,13 +163,23 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         return hiddenCount + " " + StringUtil.pluralize("hidden file", hiddenCount);
     }
 
-    /** The changes in the scope, including hidden ones. */
-    Collection<? extends Change> getScopeChanges() {
-        return allChanges;
-    }
-
-    boolean hasHiddenFiles() {
-        return hiddenCount > 0;
+    /**
+     * Supplies the changes in the order the tree shows them, hidden ones at the place they have when shown.
+     * The displayed tree lacks those, so then the full tree is built off screen with the same grouping. Call
+     * this on the EDT and the supplier on a background thread.
+     */
+    Supplier<List<Change>> displayOrder() {
+        if (hiddenCount == 0) {
+            // A pre-order DFS of the tree model, i.e. exactly the displayed order.
+            List<Change> shown = VcsTreeModelData.all(getViewer()).userObjects(Change.class);
+            return () -> shown;
+        }
+        ChangesGroupingPolicyFactory grouping = getGrouping();
+        List<Change> changes = new ArrayList<>(allChanges);
+        return () -> {
+            Object root = TreeModelBuilder.buildFromChanges(myProject, grouping, changes, null).getRoot();
+            return ((ChangesBrowserNode<?>) root).getAllObjectsUnder(Change.class);
+        };
     }
 
     /** Takes over changes with the same paths, whose base can have moved, and redisplays the files. */
@@ -405,8 +420,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     @Override
     protected @Nullable ChangeDiffRequestChain.Producer getDiffRequestProducer(@NotNull Object userObject) {
         if (userObject instanceof Change change) {
-            ReviewTarget reviewTarget = myProject.getService(ReviewedFilesService.class)
-                    .target(myProject.getService(ViewService.class).getCurrent().getTargetBranchMap(), change);
+            ReviewTarget reviewTarget = reviewTarget(change);
             ChangeDiffRequestChain.Producer producer =
                     utils.ScopeDiff.buildProducer(myProject, change, getScopeDisplayName(), reviewTarget);
             if (producer != null) {
@@ -414,7 +428,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
             }
             // Deleted files have no working-tree file to compare: keep the platform diff, with our button.
             if (ChangeDiffRequestProducer.canCreate(myProject, change)) {
-                return ChangeDiffRequestProducer.create(myProject, change, utils.ScopeDiff.diffContext(change, reviewTarget));
+                return ChangeDiffRequestProducer.create(myProject, change, utils.ScopeDiff.diffContext(reviewTarget));
             }
         }
         return super.getDiffRequestProducer(userObject);
@@ -426,15 +440,46 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         showScopeDiff();
     }
 
+    private @Nullable ReviewTarget reviewTarget(Change change) {
+        return myProject.getService(ReviewedFilesService.class)
+                .target(myProject.getService(ViewService.class).getCurrent().getTargetBranchMap(), change);
+    }
+
     /**
-     * Opens the diff on a chain whose file list shrinks when a file is marked as reviewed (see
-     * {@link utils.MarkReviewedAndNextAction}); the platform chain is a fixed copy of the selection.
+     * Opens the diff on a chain that follows "Hide Reviewed Files" while it is open; the platform chain is
+     * a fixed copy of the selection. Without an explicit selection it has all files, also the hidden ones,
+     * which the diff shows when they are no longer hidden.
      */
     public void showScopeDiff() {
-        ListSelection<ChangeDiffRequestChain.Producer> producers =
-                VcsTreeModelData.getListSelectionOrAll(getViewer()).map(this::getDiffRequestProducer);
-        if (producers.isEmpty()) return;
-        ChangeDiffRequestChain chain = new utils.ScopeDiffChain(producers.getList(), producers.getSelectedIndex());
+        ListSelection<Object> selection = VcsTreeModelData.getListSelectionOrAll(getViewer());
+        if (selection.isEmpty()) return;
+        if (selection.isExplicitSelection() || hiddenCount == 0) {
+            showScopeDiff(selection);
+            return;
+        }
+        Object selected = selection.getList().get(Math.max(0, selection.getSelectedIndex()));
+        MyModel model = myProject.getService(ViewService.class).getCurrent();
+        Supplier<List<Change>> order = displayOrder();
+        ApplicationManager.getApplication().executeOnPooledThread(() -> {
+            List<Change> all = order.get();
+            ApplicationManager.getApplication().invokeLater(() -> {
+                // Another scope was selected meanwhile.
+                if (myProject.getService(ViewService.class).getCurrent() != model) return;
+                showScopeDiff(ListSelection.createAt(new ArrayList<>(all), Math.max(0, all.indexOf(selected))));
+            }, myProject.getDisposed());
+        });
+    }
+
+    private void showScopeDiff(ListSelection<Object> selection) {
+        ListSelection<utils.ScopeDiffChain.Entry> entries = selection.map(object -> {
+            ChangeDiffRequestChain.Producer producer = getDiffRequestProducer(object);
+            return producer == null ? null : new utils.ScopeDiffChain.Entry(producer,
+                    object instanceof Change change ? reviewTarget(change) : null);
+        });
+        if (entries.isEmpty()) return;
+        ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
+        utils.ScopeDiffChain chain = new utils.ScopeDiffChain(entries.getList(), entries.getSelectedIndex(), reviewed.hiddenFiles());
+        reviewed.addDiff(chain);
         updateDiffContext(chain);
         DiffManager.getInstance().showDiff(myProject, chain, new DiffDialogHints(null, this));
     }

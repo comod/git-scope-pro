@@ -6,10 +6,6 @@ import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.ChangesUtil;
 import com.intellij.openapi.vcs.changes.ContentRevision;
-import com.intellij.openapi.vcs.changes.ui.ChangesBrowserNode;
-import com.intellij.openapi.vcs.changes.ui.ChangesGroupingPolicyFactory;
-import com.intellij.openapi.vcs.changes.ui.TreeModelBuilder;
-import com.intellij.openapi.vcs.changes.ui.VcsTreeModelData;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.util.concurrency.AppExecutorUtil;
@@ -114,30 +110,15 @@ public class VcsTree extends JPanel {
      * file after the files of a nested source module, which no path comparison would reproduce.
      *
      * <p>Hidden reviewed files are included at the place they have when shown, so navigation can
-     * continue from one. The displayed tree lacks them, so then the full tree is built off screen with
-     * the same grouping.
+     * continue from one.
      *
      * <p>Supplies an empty list when the tool window has not built its tree yet; navigation then
      * falls back to plain file-tree ordering.
      */
     public Supplier<List<String>> displayOrder() {
         if (currentBrowser == null) return Collections::emptyList;
-
-        if (!currentBrowser.hasHiddenFiles()) {
-            // A pre-order DFS of the tree model, i.e. exactly the displayed order.
-            List<String> shown = paths(VcsTreeModelData.all(currentBrowser.getViewer()).userObjects(Change.class));
-            return () -> shown;
-        }
-        ChangesGroupingPolicyFactory grouping = currentBrowser.getGrouping();
-        List<Change> changes = new ArrayList<>(currentBrowser.getScopeChanges());
-        return () -> {
-            Object root = TreeModelBuilder.buildFromChanges(project, grouping, changes, null).getRoot();
-            return paths(((ChangesBrowserNode<?>) root).getAllObjectsUnder(Change.class));
-        };
-    }
-
-    private static List<String> paths(List<Change> changes) {
-        return changes.stream().map(change -> ChangesUtil.getFilePath(change).getPath()).toList();
+        Supplier<List<Change>> order = currentBrowser.displayOrder();
+        return () -> order.get().stream().map(change -> ChangesUtil.getFilePath(change).getPath()).toList();
     }
 
     public void refreshReviewed() {

@@ -50,14 +50,14 @@ public final class ScopeDiff {
                 withScopeName(change.getBeforeRevision(), scopeDisplayName),
                 new CurrentContentRevision(filePath)
         );
-        return ChangeDiffRequestProducer.create(project, modifiedChange, diffContext(change, reviewTarget));
+        return ChangeDiffRequestProducer.create(project, modifiedChange, diffContext(reviewTarget));
     }
 
-    /** Diff request user data holding the "mark as reviewed" toolbar button for {@code change}, if it can be marked. */
-    public static @NotNull Map<Key<?>, Object> diffContext(@NotNull Change change, @Nullable ReviewTarget reviewTarget) {
+    /** Diff request user data holding the "mark as reviewed" toolbar button, if the file can be marked. */
+    public static @NotNull Map<Key<?>, Object> diffContext(@Nullable ReviewTarget reviewTarget) {
         if (reviewTarget == null) return Map.of();
         return Map.of(DiffUserDataKeys.CONTEXT_ACTIONS,
-                List.of(new MarkReviewedAndNextAction(change, reviewTarget)));
+                List.of(new MarkReviewedAndNextAction(reviewTarget)));
     }
 
     /** Decorates a revision's displayed number with the scope name, e.g. "abc1234 (master)". */

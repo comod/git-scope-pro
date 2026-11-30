@@ -3,88 +3,109 @@ package utils;
 import com.intellij.openapi.ListSelection;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.util.Key;
-import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.changes.ui.ChangeDiffRequestChain;
 import com.intellij.util.Consumer;
 import com.intellij.util.containers.ContainerUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import service.ReviewTarget;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
- * Diff chain whose file list can shrink while the diff is open. The platform processor reads
- * {@link #getRequests()} on every previous/next step and in the file counter, so a removed file
- * disappears from the navigation after a reload of the current request.
+ * Diff chain that leaves out the files that "Hide Reviewed Files" hides, also when that changes while
+ * the diff is open. The platform processor reads {@link #getRequests()} on every previous/next step.
  */
 public final class ScopeDiffChain extends ChangeDiffRequestChain {
 
     /** Chain user data key: the diff context exposes the chain user data to diff actions. */
     public static final Key<ScopeDiffChain> KEY = Key.create("GitScope.ScopeDiffChain");
 
-    private final List<Producer> producers;
-    private final int selectedIndex;
+    /** A file of the diff; without a target it cannot be reviewed. */
+    public record Entry(@NotNull Producer producer, @Nullable ReviewTarget target) {
+    }
+
+    private final List<Entry> entries;
+    /** Replaced when it changes, as action updates read it on other threads. */
+    private volatile List<Entry> visible;
+    private volatile Entry shown;
     /** Shows the file at an index; set by the processor that shows this chain. */
     private @Nullable Consumer<? super Integer> goTo;
+    /** Builds the viewer and the toolbar, with the file counter, again. */
+    private @Nullable Runnable reopen;
 
-    public ScopeDiffChain(@NotNull List<? extends Producer> producers, int selectedIndex) {
-        super(producers, selectedIndex);
-        this.producers = new ArrayList<>(producers);
-        this.selectedIndex = selectedIndex;
+    public ScopeDiffChain(@NotNull List<? extends Entry> entries, int selectedIndex, @NotNull Predicate<ReviewTarget> hidden) {
+        super(ContainerUtil.map(entries, Entry::producer), selectedIndex);
+        this.entries = List.copyOf(entries);
+        shown = entries.get(Math.max(0, Math.min(selectedIndex, entries.size() - 1)));
+        visible = visible(hidden);
+        // The selected file opens even when it is hidden.
+        if (!visible.contains(shown)) {
+            visible = ContainerUtil.filter(this.entries, entry -> entry == shown || visible.contains(entry));
+        }
         putUserData(KEY, this);
     }
 
     @Override
     public @NotNull List<? extends Producer> getRequests() {
-        return producers;
+        return ContainerUtil.map(visible, Entry::producer);
     }
 
     @Override
     public @NotNull ListSelection<? extends Producer> getListSelection() {
-        return ListSelection.createAt(producers, Math.max(0, Math.min(selectedIndex, producers.size() - 1)));
+        return ListSelection.createAt(getRequests(), Math.max(0, visible.indexOf(shown)));
     }
 
-    /** The processor passes how to go to a file each time it builds its toolbar. */
+    /** The processor passes how to go to a file, and the index of the current one, each time it builds its toolbar. */
     @Override
     public @Nullable AnAction createGoToChangeAction(@NotNull Consumer<? super Integer> onSelected, int defaultSelection) {
-        setGoTo(onSelected);
+        onShown(onSelected, defaultSelection);
         return super.createGoToChangeAction(onSelected, defaultSelection);
     }
 
-    void setGoTo(@NotNull Consumer<? super Integer> goTo) {
+    void onShown(@NotNull Consumer<? super Integer> goTo, int index) {
         this.goTo = goTo;
+        if (index >= 0 && index < visible.size()) shown = visible.get(index);
     }
 
-    /** Shows the file after this one, if there is one. */
-    public boolean goToNext(@NotNull FilePath file) {
-        return goTo(file, 1);
+    void setReopen(@NotNull Runnable reopen) {
+        this.reopen = reopen;
     }
 
-    /** Shows the file before this one, if there is one. */
-    public boolean goToPrevious(@NotNull FilePath file) {
-        return goTo(file, -1);
-    }
-
-    private boolean goTo(FilePath file, int offset) {
-        int index = ContainerUtil.indexOf(producers, producer -> file.equals(producer.getFilePath()));
-        int target = index + offset;
-        if (goTo == null || index < 0 || target < 0 || target >= producers.size()) return false;
-        goTo.consume(target);
-        return true;
-    }
-
-    public boolean isLast(@NotNull FilePath file) {
-        return !producers.isEmpty() && file.equals(producers.getLast().getFilePath());
+    /** Shows the next file, if there is one. */
+    public void goToNext() {
+        int next = visible.indexOf(shown) + 1;
+        if (goTo != null && next < visible.size()) goTo.consume(next);
     }
 
     /**
-     * Removes the file from the chain, unless it is the only one. The processor keeps its own index:
-     * after a removal it points at the next file, so it has to leave the last file before that is removed.
-     *
-     * @return whether the file was removed
+     * Leaves out the hidden files and brings back the others. When the shown file is hidden, the diff moves
+     * to the next file, or the previous one after the last. When all are hidden it stays, as the only file.
      */
-    public boolean remove(@NotNull FilePath file) {
-        return producers.size() > 1 && producers.removeIf(producer -> file.equals(producer.getFilePath()));
+    public void update(@NotNull Predicate<ReviewTarget> hidden) {
+        List<Entry> updated = visible(hidden);
+        Entry target = updated.contains(shown) ? shown : neighbour(updated);
+        if (target == null) {
+            updated = List.of(shown);
+            target = shown;
+        }
+        if (updated.equals(visible)) return;
+        visible = updated;
+        shown = target;
+        // The processor keeps its own index, and ignores the one it already has.
+        if (goTo != null) goTo.consume(updated.indexOf(target));
+        if (reopen != null) reopen.run();
+    }
+
+    private List<Entry> visible(Predicate<ReviewTarget> hidden) {
+        return ContainerUtil.filter(entries, entry -> entry.target() == null || !hidden.test(entry.target()));
+    }
+
+    /** The first file after the shown one, or the last one before it; null when there is none. */
+    private @Nullable Entry neighbour(List<Entry> updated) {
+        int index = entries.indexOf(shown);
+        Entry next = ContainerUtil.find(updated, entry -> entries.indexOf(entry) > index);
+        return next != null ? next : ContainerUtil.getLastItem(updated);
     }
 }
