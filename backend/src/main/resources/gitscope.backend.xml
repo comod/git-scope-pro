@@ -71,6 +71,12 @@
             <add-to-group group-id="Vcs.Log.ContextMenu" anchor="after"
                           relative-to-action="Vcs.CopyRevisionNumberAction"/>
         </action>
+        <!-- In the toolbar of the scope diff; registered to take a shortcut. -->
+        <action id="GitScope.MarkReviewedAndNext"
+                class="utils.MarkReviewedAndNextAction"
+                text="Mark as Reviewed and Go to Next File"
+                description="Mark the file shown in the Git Scope diff as reviewed and open the next file"
+                icon="AllIcons.Actions.Checked"/>
 
         <!-- Tab context menu actions are registered by the frontend module for both modes; see
              gitscope.frontend.xml. They reach the tool window through UtilRpcApi -> TabActionService,

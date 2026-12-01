@@ -201,7 +201,8 @@ A file can be marked as reviewed in three ways:
 - **Navigation** — Step through the file with **Next Change** / **Previous Change**. Once you have visited all its
   changes and move on to another file, it is marked. Editing the file while stepping through it starts it over. On by
   default, can be turned off under **Settings → Tools → Git Scope**.
-- **Diff** — Press **Mark as Reviewed and Go to Next File** in the toolbar of the scope diff:
+- **Diff** — Press **Mark as Reviewed and Go to Next File** in the toolbar of the scope diff. It has no default shortcut;
+  assign one, for example `Alt+M`, under **Settings → Keymap**. The shortcut works while the focus is in the diff:
 
 ![](docs/review_diff.png)
 
@@ -295,7 +296,7 @@ Plugin settings are available under **Settings → Tools → Git Scope**:
 |----------|--------------------------------------------------|
 | Alt+H    | Toggle between HEAD and last Git Scope selection |
 
-The following review-navigation actions are also added, but ship **without** default shortcuts — assign your own under
+The following review actions are also added, but ship **without** default shortcuts — assign your own under
 **Settings → Keymap** (search for "Git Scope"). See **Reviewing a Scope (Keyboard Navigation)** above for the
 recommended workflow:
 
@@ -306,6 +307,7 @@ recommended workflow:
 | Next Changed File     | First change of the next changed file                              |
 | Previous Changed File | First change of the previous changed file                          |
 | Show Diff             | Open the scope diff for the current file in an editor tab          |
+| Mark as Reviewed and Go to Next File | Mark the file shown in the scope diff as reviewed (**Review Mode**) |
 
 ## More Useful Shortcuts
 

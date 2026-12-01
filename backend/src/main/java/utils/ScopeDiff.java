@@ -1,6 +1,7 @@
 package utils;
 
 import com.intellij.diff.util.DiffUserDataKeys;
+import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vcs.FilePath;
@@ -53,11 +54,11 @@ public final class ScopeDiff {
         return ChangeDiffRequestProducer.create(project, modifiedChange, diffContext(reviewTarget));
     }
 
-    /** Diff request user data holding the "mark as reviewed" toolbar button, if the file can be marked. */
+    /** Diff request user data with the file to review and the toolbar button to mark it, if it can be marked. */
     public static @NotNull Map<Key<?>, Object> diffContext(@Nullable ReviewTarget reviewTarget) {
         if (reviewTarget == null) return Map.of();
-        return Map.of(DiffUserDataKeys.CONTEXT_ACTIONS,
-                List.of(new MarkReviewedAndNextAction(reviewTarget)));
+        return Map.of(MarkReviewedAndNextAction.TARGET, reviewTarget, DiffUserDataKeys.CONTEXT_ACTIONS,
+                List.of(ActionManager.getInstance().getAction(MarkReviewedAndNextAction.ID)));
     }
 
     /** Decorates a revision's displayed number with the scope name, e.g. "abc1234 (master)". */
