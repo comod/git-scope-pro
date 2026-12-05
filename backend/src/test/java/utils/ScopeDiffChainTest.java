@@ -1,5 +1,6 @@
 package utils;
 
+import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.LocalFilePath;
 import com.intellij.openapi.vcs.changes.ui.ChangeDiffRequestChain;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class ScopeDiffChainTest {
     private static final LightVirtualFile ROOT = new LightVirtualFile("repo");
@@ -104,6 +106,13 @@ public class ScopeDiffChainTest {
         ScopeDiffChain chain = new ScopeDiffChain(List.of(new ScopeDiffChain.Entry(producer("a"), null)), 0, target -> true);
         chain.update(target -> true);
         assertEquals(List.of("a"), files(chain));
+    }
+
+    @Test
+    public void toStringEnds() {
+        ScopeDiffChain chain = show(0, "a", "b");
+        chain.putUserData(Key.create("other"), List.of("c"));
+        assertTrue(chain.toString(), chain.toString().startsWith("ScopeDiffChain"));
     }
 
     private ScopeDiffChain show(int selected, String... files) {

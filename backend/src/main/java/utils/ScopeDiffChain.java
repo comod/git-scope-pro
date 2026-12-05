@@ -57,6 +57,12 @@ public final class ScopeDiffChain extends ChangeDiffRequestChain {
         return ListSelection.createAt(getRequests(), Math.max(0, visible.indexOf(shown)));
     }
 
+    /** The default prints the user data, which contains this chain: that recursion would not end. */
+    @Override
+    public String toString() {
+        return "ScopeDiffChain(" + visible.size() + " of " + entries.size() + " files)";
+    }
+
     /** The processor passes how to go to a file, and the index of the current one, each time it builds its toolbar. */
     @Override
     public @Nullable AnAction createGoToChangeAction(@NotNull Consumer<? super Integer> onSelected, int defaultSelection) {
