@@ -9,14 +9,15 @@ import com.intellij.diff.util.TextDiffType
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.*
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.LogicalPosition
-import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.editor.colors.EditorColors
-import com.intellij.openapi.editor.colors.EditorFontType
 import com.intellij.openapi.editor.ex.EditorEx
+import com.intellij.openapi.editor.ex.util.EditorUtil
 import com.intellij.openapi.editor.event.EditorMouseEvent
 import com.intellij.openapi.editor.event.EditorMouseListener
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
@@ -24,6 +25,7 @@ import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.editor.markup.RangeHighlighter
 import com.intellij.openapi.progress.DumbProgressIndicator
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.ui.popup.JBPopupListener
 import com.intellij.openapi.ui.popup.LightweightWindowEvent
@@ -34,6 +36,7 @@ import com.intellij.ui.ColorUtil
 import com.intellij.ui.EditorTextField
 import com.intellij.ui.Gray
 import com.intellij.ui.JBColor
+import com.intellij.ui.ScreenUtil
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
@@ -44,6 +47,7 @@ import java.awt.Dimension
 import java.awt.GradientPaint
 import java.awt.Graphics2D
 import java.awt.Point
+import java.awt.Rectangle
 import java.awt.datatransfer.StringSelection
 import java.awt.event.MouseEvent
 import javax.swing.BorderFactory
@@ -79,7 +83,21 @@ internal class ScopeGutterPopupPanel(
         var currentIndex = sortedRanges.indexOf(range)
 
         // Variable to hold the popup reference so actions can close it
-        var popupRef: com.intellij.openapi.ui.popup.JBPopup? = null
+        var popupRef: JBPopup? = null
+
+        /* The popup stays in the visible part of the editor and starts at the click. Once the user steps
+           to another change it stays where it is, so that its buttons stay under the mouse. */
+        val popupX = e.locationOnScreen.x
+        val maxWidth = allowedArea(editor).let { maxOf(it.x + it.width - popupX, it.width / 2) }
+        var currentRange = range
+        var popupBounds: Rectangle? = null
+        var windowSize: Dimension? = null
+        var fixedLocation: Point? = null
+        val clickLine = run {
+            val point = Point(e.locationOnScreen)
+            SwingUtilities.convertPointFromScreen(point, editor.contentComponent)
+            editor.yToVisualLine(point.y)
+        }
 
         // Popup lifetime disposable — created early so editor highlights can be tied to it.
         val popupDisposable = Disposer.newDisposable("ScopeGutterPopup")
@@ -105,24 +123,46 @@ internal class ScopeGutterPopupPanel(
         // Function to update the diff panel
         fun updateDiffPanel(newRange: Range) {
             diffPanelHolder?.let { contentPanel.remove(it) }
-            val newDiffPanel = createInlineDiffPanel(editor, newRange)
+            val newDiffPanel = createInlineDiffPanel(editor, newRange, maxWidth)
             diffPanelHolder = newDiffPanel
             contentPanel.add(newDiffPanel, BorderLayout.CENTER)
             contentPanel.revalidate()
             contentPanel.repaint()
-            popupRef?.let { popup ->
-                popup.size = contentPanel.preferredSize
-            }
         }
 
-        // Moves the caret/scroll to [range] and refreshes the diff panel and highlights for it.
+        /* Sizes and places the popup inside the visible part of the editor. Its size is fixed once set, so
+           this runs again whenever the content changes, such as when the toolbar has its buttons. */
+        fun placePopup() {
+            val popup = popupRef ?: return
+            if (popup.isDisposed) return
+            val area = allowedArea(editor)
+            val preferred = contentPanel.preferredSize
+            val location = fixedLocation
+            val bounds = if (location == null) {
+                ScopeGutterPopupPlacement.place(area, preferred, popupAnchor(editor, currentRange, popupX, clickLine))
+            } else {
+                // The toolbar and three lines of the diff.
+                val toolbarHeight = preferred.height - (diffPanelHolder?.preferredSize?.height ?: 0)
+                ScopeGutterPopupPlacement.placeAt(area, preferred, location, toolbarHeight + 3 * editor.lineHeight)
+            }
+            // The toolbar updates often; only set the bounds when they or the popup have changed.
+            if (bounds == popupBounds && popup.size == windowSize && popup.locationOnScreen == bounds.location) return
+            popupBounds = bounds
+            popup.setBounds(bounds)
+            windowSize = popup.size
+        }
+
+        // Shows [range] in the popup, which stays in place, and scrolls the editor so the change is beside it.
         fun navigateToRange(range: Range) {
-            suppressCaretCancel = true
-            editor.caretModel.moveToLogicalPosition(LogicalPosition(range.line1, 0))
-            editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
-            suppressCaretCancel = false
+            fixedLocation = fixedLocation ?: popupBounds?.location
+            currentRange = range
             updateDiffPanel(range)
             updateEditorHighlights(range)
+            placePopup()
+            suppressCaretCancel = true
+            editor.caretModel.moveToLogicalPosition(LogicalPosition(range.line1, 0))
+            suppressCaretCancel = false
+            scrollBesidePopup(editor, range, popupBounds)
         }
 
         // Create toolbar with action buttons (IDE VCS gutter style)
@@ -239,15 +279,19 @@ internal class ScopeGutterPopupPanel(
             .setBorderColor(popupBorderColor)
             .createPopup()
 
-        /* Show just below the last line of the clicked range so the changed text stays visible.
-           For DELETED ranges line2 == line1 (no current lines), so anchor below line1. */
-        val anchorLine = if (range.type == Range.DELETED) range.line1 else range.line2
-        val linePoint = editor.logicalPositionToXY(LogicalPosition(anchorLine, 0))
-        val screenPoint = Point(linePoint).also {
-            SwingUtilities.convertPointToScreen(it, editor.contentComponent)
-        }
-        val relativePoint = RelativePoint(Point(e.locationOnScreen.x, screenPoint.y))
-        popupRef.show(relativePoint)
+        /* Shown first, then sized and placed: showing fits the preferred size to the screen, which can
+           move the popup outside the editor. The toolbar can get its buttons later, which adds to the
+           preferred size; the popup does not grow by itself then, so it is placed again. */
+        val bounds = ScopeGutterPopupPlacement.place(
+            allowedArea(editor), contentPanel.preferredSize, popupAnchor(editor, range, popupX, clickLine))
+        popupRef.show(RelativePoint(bounds.location))
+        placePopup()
+        toolbar.addListener(object : ActionToolbarListener {
+            override fun actionsUpdated() {
+                // Called before the toolbar has its new buttons.
+                ApplicationManager.getApplication().invokeLater({ placePopup() }, ModalityState.any())
+            }
+        }, popupDisposable)
 
         /* Track the active popup and add a mouse listener so clicking any marker
            closes it first (allowing doAction to open a new one in a single click) */
@@ -350,7 +394,50 @@ internal class ScopeGutterPopupPanel(
         Disposer.register(disposable) { highlighters.forEach { it.dispose() } }
     }
 
-    private fun createInlineDiffPanel(editor: EditorEx, range: Range): JPanel {
+    /** The visible part of the editor, gutter included, on screen and with a small margin. */
+    private fun allowedArea(editor: EditorEx): Rectangle {
+        val pane = editor.scrollPane
+        val visible = pane.visibleRect
+        val location = Point(visible.location)
+        SwingUtilities.convertPointToScreen(location, pane)
+        val area = Rectangle(location, visible.size).intersection(ScreenUtil.getScreenRectangle(location))
+        val margin = JBUI.scale(4)
+        area.grow(-margin, -margin)
+        return area
+    }
+
+    /** Scrolls the editor so that [range] is beside the popup at [popupBounds] (screen coordinates), not under it. */
+    private fun scrollBesidePopup(editor: EditorEx, range: Range, popupBounds: Rectangle?) {
+        val visible = editor.scrollingModel.visibleArea
+        val viewTop = Point(0, visible.y).also { SwingUtilities.convertPointToScreen(it, editor.contentComponent) }.y
+        val popupTop = ((popupBounds?.y ?: viewTop) - viewTop).coerceIn(0, visible.height)
+        val popupBottom = ((popupBounds?.let { it.y + it.height } ?: viewTop) - viewTop).coerceIn(popupTop, visible.height)
+        val changeTop = editor.logicalPositionToXY(LogicalPosition(range.line1, 0)).y
+        // A DELETED range has no current lines: it is the line boundary at line1.
+        val changeBottom = if (range.type == Range.DELETED) changeTop else editor.logicalPositionToXY(LogicalPosition(range.line2, 0)).y
+        val target = ScopeGutterPopupPlacement.scrollBeside(
+            visible.y, visible.height, popupTop, popupBottom, changeTop, changeBottom, editor.lineHeight)
+        val maxScroll = maxOf(0, editor.contentComponent.height - visible.height)
+        if (target != visible.y) editor.scrollingModel.scrollVertically(target.coerceIn(0, maxScroll))
+    }
+
+    /** Screen positions of [range] and of the clicked visual line, for [ScopeGutterPopupPlacement]. */
+    private fun popupAnchor(editor: EditorEx, range: Range, x: Int, clickLine: Int): ScopeGutterPopupAnchor {
+        fun screenY(y: Int): Int = Point(0, y).also { SwingUtilities.convertPointToScreen(it, editor.contentComponent) }.y
+        // A DELETED range has no current lines (line2 == line1): it ends where it starts.
+        val endLine = if (range.type == Range.DELETED) range.line1 else range.line2
+        val clickTop = editor.visualLineToY(clickLine)
+        return ScopeGutterPopupAnchor(
+            x = x,
+            rangeTop = screenY(editor.logicalPositionToXY(LogicalPosition(range.line1, 0)).y),
+            rangeBottom = screenY(editor.logicalPositionToXY(LogicalPosition(endLine, 0)).y),
+            clickTop = screenY(clickTop),
+            clickBottom = screenY(clickTop + editor.lineHeight),
+        )
+    }
+
+    /** The diff is at most [maxWidth] wide and 20 lines high; the popup placement can make it lower. */
+    private fun createInlineDiffPanel(editor: EditorEx, range: Range, maxWidth: Int): JPanel {
         val panel = JPanel(BorderLayout())
 
         /* Get content based on range type:
@@ -364,10 +451,9 @@ internal class ScopeGutterPopupPanel(
 
         if (content.isEmpty()) return panel
 
-        // Count lines to determine if we need to limit the height
-        val lineCount = content.count { it == '\n' } + 1
+        val lines = content.split('\n')
+        val lineCount = lines.size
         val maxLines = 20
-        val shouldLimitHeight = lineCount > maxLines
 
         // Create EditorTextField with syntax highlighting and diff colors (like IDE)
         val textField = EditorTextField(content, project, file.fileType)
@@ -375,28 +461,12 @@ internal class ScopeGutterPopupPanel(
         textField.setOneLineMode(false)
         textField.setFontInheritedFromLAF(false)
 
-        /* Calculate reasonable width based on editor viewport.
-           Use 90% of the editor's visible width as maximum */
-        val editorVisibleWidth = editor.scrollingModel.visibleArea.width
-        val maxPopupWidth = (editorVisibleWidth * 0.9).toInt()
-
-        // Calculate width based on content, but cap at 90% of editor width
-        val lines = content.split('\n')
-        val maxLineLength = lines.maxOfOrNull { it.length } ?: 80
-        val charWidth = editor.colorsScheme.getFont(EditorFontType.PLAIN).size
-        val contentWidth = maxLineLength * charWidth
-        val preferredWidth = kotlin.math.min(contentWidth, maxPopupWidth)
-
-        // Set preferred size to limit height if needed
-        if (shouldLimitHeight) {
-            val lineHeight = editor.lineHeight
-            val maxHeight = lineHeight * maxLines
-            textField.preferredSize = Dimension(preferredWidth, maxHeight)
-        } else {
-            val lineHeight = editor.lineHeight
-            val contentHeight = lineHeight * lineCount
-            textField.preferredSize = Dimension(preferredWidth, contentHeight)
-        }
+        /* Width of the longest line in the editor font, tabs expanded, plus room for the scrollbar.
+           Wider content scrolls horizontally. */
+        val tabSize = editor.settings.getTabSize(project)
+        val columns = lines.maxOf { line -> line.sumOf { if (it == '\t') tabSize else 1 } }
+        val contentWidth = columns * EditorUtil.getPlainSpaceWidth(editor) + JBUI.scale(16)
+        textField.preferredSize = Dimension(minOf(contentWidth, maxWidth), editor.lineHeight * minOf(lineCount, maxLines))
 
         textField.addSettingsProvider { popupEditor ->
             popupEditor.setVerticalScrollbarVisible(true)
@@ -452,37 +522,31 @@ internal class ScopeGutterPopupPanel(
             }
         }
 
-        // Wrap in a panel with border (like IDE)
-        val editorComponent = if (shouldLimitHeight) {
-            // Create a layered panel with fade-out effect
-            object : JPanel(BorderLayout()) {
-                override fun paintComponent(g: java.awt.Graphics) {
-                    super.paintComponent(g)
+        // Wrap in a panel with border (like IDE), which fades out the bottom when there is more below.
+        val editorComponent = object : JPanel(BorderLayout()) {
+            override fun paintComponent(g: java.awt.Graphics) {
+                super.paintComponent(g)
+                // More lines than fit: over 20, or the placement made the popup lower.
+                if (lineCount <= maxLines && textField.height >= textField.preferredSize.height) return
 
-                    // Draw fade-out gradient at the bottom
-                    val g2d = g as Graphics2D
-                    val fadeHeight = JBUI.scale(30)
-                    val startY = height - fadeHeight
+                val g2d = g as Graphics2D
+                val fadeHeight = JBUI.scale(30)
+                val startY = height - fadeHeight
 
-                    val popupBackgroundColor = editor.colorsScheme.getColor(EditorColors.CHANGED_LINES_POPUP)
-                        ?: editor.backgroundColor
+                val popupBackgroundColor = editor.colorsScheme.getColor(EditorColors.CHANGED_LINES_POPUP)
+                    ?: editor.backgroundColor
 
-                    val gradient = GradientPaint(
-                        0f, startY.toFloat(),
-                        ColorUtil.toAlpha(popupBackgroundColor, 0),
-                        0f, height.toFloat(),
-                        ColorUtil.toAlpha(popupBackgroundColor, 255)
-                    )
-                    g2d.paint = gradient
-                    g2d.fillRect(0, startY, width, fadeHeight)
-                }
-            }.apply {
-                add(textField, BorderLayout.CENTER)
+                val gradient = GradientPaint(
+                    0f, startY.toFloat(),
+                    ColorUtil.toAlpha(popupBackgroundColor, 0),
+                    0f, height.toFloat(),
+                    ColorUtil.toAlpha(popupBackgroundColor, 255)
+                )
+                g2d.paint = gradient
+                g2d.fillRect(0, startY, width, fadeHeight)
             }
-        } else {
-            JPanel(BorderLayout()).apply {
-                add(textField, BorderLayout.CENTER)
-            }
+        }.apply {
+            add(textField, BorderLayout.CENTER)
         }
 
         val borderColor = JBColor.namedColor("VersionControl.MarkerPopup.borderColor", JBColor(Gray._206, Gray._75))

@@ -12,6 +12,15 @@
     - Hide Reviewed Files leaves only the remaining files in the list, and change navigation skips the hidden ones.
 - Clicking the selected file or folder in the Git Scope window again now unselects it
 
+### Fixes
+
+- Fixed the Git Scope gutter popup being drawn outside the editor, sometimes at the bottom of the screen, when the
+  change runs past the editor's edge or the diff is large
+    - The popup now stays inside the visible editor and is at most 20 lines and half the editor high; longer diffs
+      scroll inside it.
+    - Previous/Next Change keeps the popup in place, so the buttons stay under the mouse, and scrolls the change
+      beside it.
+
 ## [2026.2.5]
 
 ### Added
