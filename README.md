@@ -211,9 +211,10 @@ A file can be marked as reviewed in three ways:
 - **Navigation** — Step through the file with **Next Change** / **Previous Change**. Once you have visited all its
   changes and move on to another file, it is marked. Editing the file while stepping through it starts it over. On by
   default, can be turned off under **Settings → Tools → Git Scope**.
-- **Diff** — Press **Mark as Reviewed and Go to Next File** in the toolbar of the scope diff, or `Ctrl+Shift+S`
-  (`Cmd+Shift+S` on macOS) while the focus is in the diff. In the NetBeans, Visual Studio and Qt Creator keymaps, which
-  use that shortcut for another action, assign your own under **Settings → Keymap**:
+- **Diff** — Press **Mark as Reviewed and Go to Next File**, next to the difference arrows in the toolbar of the scope
+  diff, or `Ctrl+Shift+S` (`Cmd+Shift+S` on macOS) while the focus is in the diff. On a file that is already reviewed it
+  becomes **Move to Next File**, so you can keep pressing it through the files. In the NetBeans, Visual Studio and Qt
+  Creator keymaps, which use that shortcut for another action, assign your own under **Settings → Keymap**:
 
 ![](docs/review_diff.png)
 

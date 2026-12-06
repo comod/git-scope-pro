@@ -5,8 +5,8 @@
 - Added [Review Mode to the Git Scope window](https://github.com/comod/git-scope-pro/issues/120) to keep track of
   reviewed files (contributed in [#121](https://github.com/comod/git-scope-pro/pull/121))
     - Files are marked with a checkbox, from the diff toolbar, or by stepping through all their changes with
-      Next/Previous Change (can be turned off in the settings). The diff button also has a shortcut,
-      Ctrl+Shift+S (Cmd+Shift+S on macOS).
+      Next/Previous Change (can be turned off in the settings). The diff button sits next to the difference
+      arrows and has a shortcut, Ctrl+Shift+S (Cmd+Shift+S on macOS); on a reviewed file it moves to the next file.
     - A file becomes unreviewed when its content or the scope's version of it changes. Marks are saved per branch and
       scope.
     - Hide Reviewed Files leaves only the remaining files in the list, and change navigation skips the hidden ones.

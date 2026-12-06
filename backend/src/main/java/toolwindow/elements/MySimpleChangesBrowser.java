@@ -1,7 +1,6 @@
 package toolwindow.elements;
 
 import com.intellij.diff.DiffDialogHints;
-import com.intellij.diff.DiffManager;
 import com.intellij.openapi.ListSelection;
 import com.intellij.openapi.actionSystem.ActionGroup;
 import com.intellij.openapi.actionSystem.ActionManager;
@@ -485,7 +484,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         utils.ScopeDiffChain chain = new utils.ScopeDiffChain(entries.getList(), entries.getSelectedIndex(), reviewed.hiddenFiles());
         reviewed.addDiff(chain);
         updateDiffContext(chain);
-        DiffManager.getInstance().showDiff(myProject, chain, new DiffDialogHints(null, this));
+        utils.ScopeDiffFile.show(myProject, chain, new DiffDialogHints(null, this));
     }
 
     private String getScopeDisplayName() {

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class ScopeDiffChainTest {
@@ -99,6 +100,15 @@ public class ScopeDiffChainTest {
         assertShown(chain, "c", "a", "b", "c");
         hide(chain, "a");
         assertShown(chain, "c", "b", "c");
+    }
+
+    @Test
+    public void hasNextUntilTheLastFile() {
+        ScopeDiffChain chain = show(1, "a", "b", "c");
+        assertTrue(chain.hasNext());
+        chain.goToNext();
+        assertShown(chain, "c", "a", "b", "c");
+        assertFalse(chain.hasNext());
     }
 
     @Test

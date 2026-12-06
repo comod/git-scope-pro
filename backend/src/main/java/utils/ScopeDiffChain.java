@@ -79,10 +79,14 @@ public final class ScopeDiffChain extends ChangeDiffRequestChain {
         this.reopen = reopen;
     }
 
+    /** Whether there is a file after the shown one. */
+    public boolean hasNext() {
+        return visible.indexOf(shown) + 1 < visible.size();
+    }
+
     /** Shows the next file, if there is one. */
     public void goToNext() {
-        int next = visible.indexOf(shown) + 1;
-        if (goTo != null && next < visible.size()) goTo.consume(next);
+        if (goTo != null && hasNext()) goTo.consume(visible.indexOf(shown) + 1);
     }
 
     /**
