@@ -2,7 +2,6 @@ package toolwindow;
 
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.actionSystem.*;
-import com.intellij.openapi.actionSystem.ex.ToolbarLabelAction;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.DumbAwareToggleAction;
@@ -10,7 +9,6 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vcs.VcsDataKeys;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.actions.CreatePatchFromChangesAction;
-import com.intellij.openapi.vcs.changes.ui.ChangesBrowserBase;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ide.projectView.ProjectView;
 import model.MyModel;
@@ -20,7 +18,6 @@ import service.ReviewedFilesService;
 import service.ToolWindowServiceInterface;
 import service.ViewService;
 import state.State;
-import toolwindow.elements.MySimpleChangesBrowser;
 import utils.CustomRollback;
 
 import javax.swing.Icon;
@@ -255,27 +252,6 @@ public class VcsTreeActions {
         @Override
         void set(State state, boolean value) {
             state.setHideReviewedFiles(value);
-        }
-    }
-
-    /** Toolbar text counting the reviewed files that "Hide Reviewed Files" keeps out of the tree. */
-    public static class HiddenFilesLabel extends ToolbarLabelAction {
-        @Override
-        public @NotNull ActionUpdateThread getActionUpdateThread() {
-            return ActionUpdateThread.EDT;
-        }
-
-        @Override
-        public void update(@NotNull AnActionEvent e) {
-            super.update(e);
-            Project project = e.getProject();
-            boolean hiding = project != null && project.getService(ReviewedFilesService.class).hidesReviewed();
-            if (hiding && e.getData(ChangesBrowserBase.DATA_KEY) instanceof MySimpleChangesBrowser browser) {
-                e.getPresentation().setText(browser.getHiddenFilesText());
-                e.getPresentation().setVisible(true);
-            } else {
-                e.getPresentation().setVisible(false);
-            }
         }
     }
 

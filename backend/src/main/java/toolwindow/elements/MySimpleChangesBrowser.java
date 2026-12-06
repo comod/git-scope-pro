@@ -61,7 +61,6 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private AnAction showDeletedFilesAction;
     private AnAction reviewModeAction;
     private AnAction hideReviewedFilesAction;
-    private AnAction hiddenFilesLabel;
     private AnAction clearReviewedMarksAction;
     private AnAction showInProjectAction;
     private AnAction rollbackAction;
@@ -71,6 +70,8 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private List<Change> shownChanges = List.of();
     private Set<Object> lastIncluded = Set.of();
     private int hiddenCount;
+    /** Created by the super constructor, through createCenterPanel(). */
+    private HiddenFilesBadge hiddenFilesBadge;
     private final String noDifferencesText = getViewer().getEmptyText().getText();
     private List<Object> expandedBeforeHide;
     private final int checkboxWidth = new JCheckBox().getPreferredSize().width;
@@ -84,7 +85,6 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
             showDeletedFilesAction = new VcsTreeActions.ShowDeletedFilesAction();
             reviewModeAction = new VcsTreeActions.ReviewModeAction();
             hideReviewedFilesAction = new VcsTreeActions.HideReviewedFilesAction();
-            hiddenFilesLabel = new VcsTreeActions.HiddenFilesLabel();
             clearReviewedMarksAction = new VcsTreeActions.ClearReviewedMarksAction();
             showInProjectAction = new VcsTreeActions.ShowInProjectAction();
             rollbackAction = new VcsTreeActions.RollbackAction();
@@ -130,6 +130,9 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         }
         hiddenCount = changes.size() - shown.size();
         getViewer().setEmptyText(hiddenCount > 0 ? getHiddenFilesText() : noDifferencesText);
+        // With no file left the empty text says it.
+        hiddenFilesBadge.setText(getHiddenFilesText());
+        hiddenFilesBadge.setVisible(hiddenCount > 0 && !shown.isEmpty());
         getToolbar().updateActionsAsync();
         reviewed.refreshDiffs();
         boolean sameTree = refresh && reviewMode == getViewer().isShowCheckboxes() && shown.equals(shownChanges)
@@ -159,6 +162,13 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private static List<VcsRevisionNumber> baseRevisions(List<Change> changes) {
         return ContainerUtil.map(changes, c -> c.getBeforeRevision() == null ? VcsRevisionNumber.NULL
                 : c.getBeforeRevision().getRevisionNumber());
+    }
+
+    /** Shows the number of hidden files over the tree, so it takes no room in the toolbar. */
+    @Override
+    protected @NotNull JComponent createCenterPanel() {
+        hiddenFilesBadge = new HiddenFilesBadge();
+        return HiddenFilesBadge.overlay(super.createCenterPanel(), getViewerScrollPane(), hiddenFilesBadge);
     }
 
     /** The number of reviewed files kept out of the tree, for example "3 hidden files". */
@@ -252,7 +262,6 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         List<AnAction> actions = new ArrayList<>(super.createToolbarActions());
         actions.add(selectOpenedFileAction);
         actions.add(Separator.getInstance());
-        actions.add(hiddenFilesLabel);
         // Right: presentation-changing toggles, right-aligned (see VcsTreeActions.RightAlignedGroup
         // / RightAlignedToolbarAction) so they sit apart from the action icons above.
         actions.add(groupByAction);
