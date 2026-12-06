@@ -27,6 +27,8 @@ class GitScopeSettingsPanel {
     private lateinit var scopeFileColorsCheckBox: JBCheckBox
     private lateinit var showUntrackedFilesCheckBox: JBCheckBox
     private lateinit var showDeletedFilesCheckBox: JBCheckBox
+    private lateinit var reviewModeCheckBox: JBCheckBox
+    private lateinit var hideReviewedFilesCheckBox: JBCheckBox
     private lateinit var navigationMarksReviewedCheckBox: JBCheckBox
     private lateinit var navigationSkipsHiddenFilesCheckBox: JBCheckBox
     private lateinit var clearReviewedButton: JButton
@@ -37,6 +39,11 @@ class GitScopeSettingsPanel {
             row {
                 separateGutterRenderingCheckBox = checkBox("Separate Git Scope and IDE gutter rendering")
                     .comment("When enabled, Git Scope gutter markers are rendered to the left of the line numbers")
+                    .component
+            }
+            row {
+                scopePopupForIdeChangesCheckBox = checkBox("Use the Git Scope popup for IDE gutter markers")
+                    .comment("Clicking an IDE change marker opens the Git Scope popup instead of the IDE's")
                     .component
             }
             lateinit var fadeCell: Cell<JBCheckBox>
@@ -57,11 +64,6 @@ class GitScopeSettingsPanel {
                 }.enabledIf(fadeCell.selected)
             }
             row {
-                scopePopupForIdeChangesCheckBox = checkBox("Use the Git Scope popup for IDE gutter markers")
-                    .comment("Clicking an IDE change marker opens the Git Scope popup instead of the IDE's")
-                    .component
-            }
-            row {
                 // The page is registered by the frontend module, so it is looked up by display name.
                 link("Customize marker colors in Editor | Color Scheme | Git Scope") { e ->
                     ColorAndFontOptions.selectOrEditColor(
@@ -77,7 +79,7 @@ class GitScopeSettingsPanel {
                     .component
             }
         }
-        group("Working Tree (default for new projects)") {
+        group("Git Scope Window (default for new projects)") {
             row {
                 showUntrackedFilesCheckBox = checkBox("Display untracked files")
                     .comment("Initial state of the \"Show Untracked Files\" toggle in the Git Scope window")
@@ -87,6 +89,19 @@ class GitScopeSettingsPanel {
                 showDeletedFilesCheckBox = checkBox("Display deleted files")
                     .comment("Initial state of the \"Show Deleted Files\" toggle in the Git Scope window")
                     .component
+            }
+            lateinit var reviewModeCell: Cell<JBCheckBox>
+            row {
+                reviewModeCell = checkBox("Review mode")
+                    .comment("Initial state of the \"Review Mode\" toggle in the Git Scope window")
+                reviewModeCheckBox = reviewModeCell.component
+            }
+            indent {
+                row {
+                    hideReviewedFilesCheckBox = checkBox("Hide reviewed files")
+                        .comment("Initial state of the \"Hide Reviewed Files\" toggle in the Git Scope window")
+                        .component
+                }.enabledIf(reviewModeCell.selected)
             }
         }
         group("Review") {
@@ -163,6 +178,14 @@ class GitScopeSettingsPanel {
     var isShowDeletedFiles: Boolean
         get() = showDeletedFilesCheckBox.isSelected
         set(value) { showDeletedFilesCheckBox.isSelected = value }
+
+    var isReviewMode: Boolean
+        get() = reviewModeCheckBox.isSelected
+        set(value) { reviewModeCheckBox.isSelected = value }
+
+    var isHideReviewedFiles: Boolean
+        get() = hideReviewedFilesCheckBox.isSelected
+        set(value) { hideReviewedFilesCheckBox.isSelected = value }
 
     var isNavigationSkipsHiddenFiles: Boolean
         get() = navigationSkipsHiddenFilesCheckBox.isSelected

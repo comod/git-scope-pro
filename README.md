@@ -73,7 +73,8 @@ Deleted Files**, **Show Untracked Files**, **Review Mode**, **Hide Reviewed File
 be changed under **Settings → Tools → Git Scope** (see **Settings** below); once a project has been opened, it keeps
 its own toggle state independent of that default.
 
-**Review Mode** and **Hide Reviewed Files** are also per-project toggles, see **Review Mode** below.
+**Review Mode** and **Hide Reviewed Files** are also per-project toggles, off by default, with their initial value for
+newly opened projects in the same settings; see **Review Mode** below.
 
 Right click on any file will present a number of actions:
 
@@ -296,10 +297,11 @@ Plugin settings are available under **Settings → Tools → Git Scope**:
 | Setting                                         | Description                                                                                                                                                                                                                    |
 |-------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Separate Git Scope and IDE gutter rendering** | When enabled, Git Scope gutter markers are rendered in a dedicated column to the left of the line numbers, separate from the IDE's native markers. When disabled (default), both sets of markers share the same gutter column. |
-| **Fade Git Scope gutter markers** / **Opacity** | When enabled, Git Scope gutter markers are painted semi-transparent at the chosen opacity (20–80%, default 60%), in both merged and separate mode. Off by default. Marker colors themselves are set under **Settings → Editor → Color Scheme → Git Scope**. |
 | **Use the Git Scope popup for IDE gutter markers** | When enabled, clicking an IDE change marker (changes since the last commit) opens the Git Scope popup instead of the IDE's, so **↑ / ↓** keep stepping through both kinds of change. The IDE's own popup, with features such as moving a change to another changelist, is then not available from the gutter. Off by default. |
+| **Fade Git Scope gutter markers** / **Opacity** | When enabled, Git Scope gutter markers are painted semi-transparent at the chosen opacity (20–80%, default 60%), in both merged and separate mode. Off by default. Marker colors themselves are set under **Settings → Editor → Color Scheme → Git Scope**. |
 | **Color files based on Git Scope**              | When enabled (default), file colors in the project tree and editor tabs reflect the active Git Scope status. Disable to use the IDE's default HEAD-based file coloring.                                                        |
-| **Show untracked files** / **Show deleted files** *(Working Tree)* | Initial state of the matching toggle button in the Git Scope window toolbar, applied the first time a project is opened. Already-open projects keep their own toggle state. Off by default.       |
+| **Show untracked files** / **Show deleted files** *(Git Scope Window)* | Initial state of the matching toggle button in the Git Scope window toolbar, applied the first time a project is opened. Already-open projects keep their own toggle state. Off by default.       |
+| **Review mode** / **Hide reviewed files** *(Git Scope Window)* | Initial state of the **Review Mode** and **Hide Reviewed Files** toggle buttons in the Git Scope window toolbar, applied the first time a project is opened. Already-open projects keep their own toggle state. Off by default. |
 | **Navigation marks files as reviewed** *(Review)* | When enabled (default), **Next/Previous Change** marks a file as reviewed once it has stepped through all its changes and moves on to another file. Only applies in **Review Mode**. |
 | **Navigation skips reviewed files hidden from the tree** *(Review)* | When enabled (default), change navigation skips the files that **Hide Reviewed Files** removes from the list. |
 | **Clear All Reviewed Marks** *(Review)* | Clears the reviewed marks of all scopes in the current project. The number of marked files is shown next to the button. |

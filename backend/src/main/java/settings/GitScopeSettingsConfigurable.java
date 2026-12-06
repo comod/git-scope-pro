@@ -44,6 +44,8 @@ public class GitScopeSettingsConfigurable implements Configurable {
             || settingsComponent.isScopeFileColors() != settings.isScopeFileColors()
             || settingsComponent.isShowUntrackedFiles() != settings.isShowUntrackedFiles()
             || settingsComponent.isShowDeletedFiles() != settings.isShowDeletedFiles()
+            || settingsComponent.isReviewMode() != settings.isReviewMode()
+            || settingsComponent.isHideReviewedFiles() != settings.isHideReviewedFiles()
             || settingsComponent.isNavigationSkipsHiddenFiles() != settings.isNavigationSkipsHiddenFiles()
             || settingsComponent.isNavigationMarksReviewed() != settings.isNavigationMarksReviewed();
     }
@@ -61,11 +63,13 @@ public class GitScopeSettingsConfigurable implements Configurable {
         settings.setGutterMarkerOpacity(settingsComponent.getGutterMarkerOpacity());
         settings.setScopePopupForIdeChanges(settingsComponent.isScopePopupForIdeChanges());
         settings.setScopeFileColors(settingsComponent.isScopeFileColors());
-        /* showUntrackedFiles/showDeletedFiles are only the new-project default (#111): already-open
-         * projects have their own toggle state (see State.showUntrackedFiles/showDeletedFiles,
-         * flipped via the Git Scope window buttons) and are intentionally not refreshed here. */
+        /* The toolbar toggles are only the new-project default (#111): already-open projects have their own
+         * toggle state (see State, flipped via the Git Scope window buttons) and are intentionally not
+         * refreshed here. */
         settings.setShowUntrackedFiles(settingsComponent.isShowUntrackedFiles());
         settings.setShowDeletedFiles(settingsComponent.isShowDeletedFiles());
+        settings.setReviewMode(settingsComponent.isReviewMode());
+        settings.setHideReviewedFiles(settingsComponent.isHideReviewedFiles());
         settings.setNavigationSkipsHiddenFiles(settingsComponent.isNavigationSkipsHiddenFiles());
         settings.setNavigationMarksReviewed(settingsComponent.isNavigationMarksReviewed());
 
@@ -100,6 +104,8 @@ public class GitScopeSettingsConfigurable implements Configurable {
         settingsComponent.setScopeFileColors(settings.isScopeFileColors());
         settingsComponent.setShowUntrackedFiles(settings.isShowUntrackedFiles());
         settingsComponent.setShowDeletedFiles(settings.isShowDeletedFiles());
+        settingsComponent.setReviewMode(settings.isReviewMode());
+        settingsComponent.setHideReviewedFiles(settings.isHideReviewedFiles());
         settingsComponent.setNavigationSkipsHiddenFiles(settings.isNavigationSkipsHiddenFiles());
         settingsComponent.setNavigationMarksReviewed(settings.isNavigationMarksReviewed());
     }

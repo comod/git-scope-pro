@@ -71,6 +71,18 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
      */
     public boolean showDeletedFiles = false;
 
+    /**
+     * Initial value of the "Review Mode" toggle (Git Scope window toolbar) for a project opened for
+     * the first time. Already-open projects keep their own toggle state. Default: false
+     */
+    public boolean reviewMode = false;
+
+    /**
+     * Initial value of the "Hide Reviewed Files" toggle (Git Scope window toolbar) for a project
+     * opened for the first time. Already-open projects keep their own toggle state. Default: false
+     */
+    public boolean hideReviewedFiles = false;
+
     /** If true, change navigation skips the reviewed files that "Hide Reviewed Files" removes from the tree. */
     public boolean navigationSkipsHiddenFiles = true;
 
@@ -147,6 +159,22 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
 
     public void setShowDeletedFiles(boolean showDeletedFiles) {
         this.showDeletedFiles = showDeletedFiles;
+    }
+
+    public boolean isReviewMode() {
+        return reviewMode;
+    }
+
+    public void setReviewMode(boolean reviewMode) {
+        this.reviewMode = reviewMode;
+    }
+
+    public boolean isHideReviewedFiles() {
+        return hideReviewedFiles;
+    }
+
+    public void setHideReviewedFiles(boolean hideReviewedFiles) {
+        this.hideReviewedFiles = hideReviewedFiles;
     }
 
     public boolean isNavigationSkipsHiddenFiles() {

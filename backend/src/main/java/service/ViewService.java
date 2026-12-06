@@ -183,7 +183,7 @@ public class ViewService implements Disposable {
     }
 
     /**
-     * Seeds this project's untracked/deleted-file toggles (#111) from the application-level
+     * Seeds this project's untracked/deleted-file (#111) and review toggles from the application-level
      * "new project" default the first time they're touched. Once seeded, a project's own stored
      * value is authoritative -- later changes to the Settings default no longer affect it.
      */
@@ -194,6 +194,12 @@ public class ViewService implements Disposable {
         }
         if (state.getShowDeletedFiles() == null) {
             state.setShowDeletedFiles(defaults.isShowDeletedFiles());
+        }
+        if (state.reviewModeEnabled == null) {
+            state.setReviewModeEnabled(defaults.isReviewMode());
+        }
+        if (state.hideReviewedFiles == null) {
+            state.setHideReviewedFiles(defaults.isHideReviewedFiles());
         }
     }
 

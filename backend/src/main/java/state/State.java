@@ -49,8 +49,12 @@ public class State implements PersistentStateComponent<State> {
      */
     public Boolean showUntrackedFiles;
     public Boolean showDeletedFiles;
-    public boolean reviewModeEnabled;
-    public boolean hideReviewedFiles;
+    /**
+     * Per-project "Review Mode" and "Hide Reviewed Files" toggles; null until seeded like the toggles above.
+     * The fields are stored, not the boolean getters and setters, so a seeded false is stored too.
+     */
+    public Boolean reviewModeEnabled;
+    public Boolean hideReviewedFiles;
 
     public List<MyModelBase> getModelData() {
         return modelData;
@@ -85,7 +89,7 @@ public class State implements PersistentStateComponent<State> {
     }
 
     public boolean getReviewModeEnabled() {
-        return reviewModeEnabled;
+        return Boolean.TRUE.equals(reviewModeEnabled);
     }
 
     public void setReviewModeEnabled(boolean value) {
@@ -93,7 +97,7 @@ public class State implements PersistentStateComponent<State> {
     }
 
     public boolean getHideReviewedFiles() {
-        return hideReviewedFiles;
+        return Boolean.TRUE.equals(hideReviewedFiles);
     }
 
     public void setHideReviewedFiles(boolean value) {
