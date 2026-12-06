@@ -11,6 +11,9 @@
       scope.
     - Hide Reviewed Files leaves only the remaining files in the list, and change navigation skips the hidden ones.
 - Clicking the selected file or folder in the Git Scope window again now unselects it
+- Previous/Next in the Git Scope gutter popup also steps through the IDE's own changes since the last commit, in line
+  order; the popup shows whether a change is compared with the scope's base or HEAD
+    - A new setting, off by default, opens the Git Scope popup for the IDE's change markers too.
 
 ### Fixes
 

@@ -42,6 +42,13 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
     public static final int MAX_GUTTER_MARKER_OPACITY = 80;
 
     /**
+     * If true, clicking one of the IDE's own change markers (changes since the last commit) opens the
+     * Git Scope gutter popup instead of the IDE's, so Previous/Next keeps stepping through both kinds
+     * of change. Default: false (the IDE's own popup)
+     */
+    public boolean scopePopupForIdeChanges = false;
+
+    /**
      * If true, editor tab colors reflect the active Git Scope diff (scope vs. base branch).
      * If false, the IDE's default tab coloring (diff from HEAD) is used.
      * Default: true (scope-based tab colors)
@@ -108,6 +115,14 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
 
     public void setGutterMarkerOpacity(int gutterMarkerOpacity) {
         this.gutterMarkerOpacity = gutterMarkerOpacity;
+    }
+
+    public boolean isScopePopupForIdeChanges() {
+        return scopePopupForIdeChanges;
+    }
+
+    public void setScopePopupForIdeChanges(boolean scopePopupForIdeChanges) {
+        this.scopePopupForIdeChanges = scopePopupForIdeChanges;
     }
 
     public boolean isScopeFileColors() {

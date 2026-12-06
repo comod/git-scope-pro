@@ -47,15 +47,33 @@ class ScopeLineStatusMarkerRenderer(
 
     private val diffViewer: ScopeDiffViewer = ScopeDiffViewer(project, document, file)
 
-    private val popupPanel = ScopeGutterPopupPanel(project, document, file, diffViewer) { currentRanges }
+    /** The IDE's own changes since the last commit (HEAD), the ones its change bars show. */
+    @Volatile
+    private var ideRanges: List<Range> = emptyList()
+
+    private val headViewer = ScopeDiffViewer(project, document, file, title = "Change Since Last Commit", baseTitle = "HEAD")
+
+    private val popupPanel = ScopeGutterPopupPanel(project, document, file) { popupChanges() }
 
     private val gutterHighlighterManager = ScopeGutterHighlighterManager(
         project, document,
         rangesProvider = { currentRanges },
         hoveredRangeProvider = { hoveredRange },
         onHoverChanged = { newHoveredRange -> hoveredRange = newHoveredRange },
-        onDoAction = { editor, range, e -> popupPanel.show(editor, range, e) }
+        onDoAction = { editor, range, e -> popupPanel.show(editor, range, local = false, e) },
+        ideRangesProvider = { ideRanges },
+        onIdeAction = { editor, range, e -> popupPanel.show(editor, range, local = true, e) },
     )
+
+    /** The Git Scope changes and the IDE's own changes since the last commit, which the popup steps through. */
+    private fun popupChanges(): List<PopupChange> {
+        val scopeName = try {
+            project.getService(service.GutterDataService::class.java)?.scopeDisplayName ?: ""
+        } catch (_: Exception) { "" }
+        val scope = currentRanges.map { PopupChange(it, diffViewer, scopeName, isLocal = false) }
+        val local = ideRanges.map { PopupChange(it, headViewer, "HEAD", isLocal = true) }
+        return sortedChanges(scope, local)
+    }
 
     /**
      * Filler that reserves annotation area width to push line numbers right in separate mode.
@@ -262,6 +280,18 @@ class ScopeLineStatusMarkerRenderer(
         diffViewer.setVcsBaseContent(baseContent)
     }
 
+    /** Updates the HEAD content, which the IDE's own changes are compared with. */
+    fun setHeadContent(headContent: String?) {
+        headViewer.setVcsBaseContent(headContent)
+    }
+
+    /** Updates the IDE's own changes since the last commit, which the popup also steps through. */
+    @RequiresEdt
+    fun updateIdeRanges(ranges: List<Range>) {
+        if (disposed) return
+        ideRanges = ranges
+    }
+
     /**
      * Updates the ranges to be painted in the gutter.
      * Must be called on EDT.
@@ -285,6 +315,7 @@ class ScopeLineStatusMarkerRenderer(
     @RequiresEdt
     private fun clear() {
         currentRanges = emptyList()
+        ideRanges = emptyList()
         gutterHighlighterManager.clear()
     }
 

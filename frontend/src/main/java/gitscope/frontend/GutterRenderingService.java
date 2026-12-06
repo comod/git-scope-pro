@@ -179,10 +179,42 @@ public class GutterRenderingService implements Disposable, GutterDataService.Lis
         info.headContent = data.headContent;
         info.scopeRanges = data.scopeRanges;
         info.renderer.setVcsBaseContent(data.baseContent);
+        info.renderer.setHeadContent(data.headContent);
         info.renderer.updateRanges(data.ranges);
         if (LOG.isDebugEnabled()) {
             LOG.debug("GutterRenderingService.updateRenderer: applied " + data.ranges.size() + " ranges to " + file.getPath());
         }
+
+        // The backend sends HEAD's content only; the changes since then are worked out here.
+        final RendererInfo updated = info;
+        ApplicationManager.getApplication().executeOnPooledThread(() -> {
+            if (!disposed.get()) recalculateIdeRanges(document, updated);
+        });
+    }
+
+    /** Works out the IDE's own changes since the last commit, which the gutter popup also steps through. */
+    private void recalculateIdeRanges(@NotNull Document document, @NotNull RendererInfo info) {
+        try {
+            String currentContent = ApplicationManager.getApplication().runReadAction(
+                    (Computable<String>) () -> document.getImmutableCharSequence().toString());
+            List<Range> localRanges = ideRanges(StringUtil.convertLineSeparators(currentContent), info);
+            ApplicationManager.getApplication().invokeLater(() -> {
+                if (!disposed.get() && info.renderer != null) {
+                    info.renderer.updateIdeRanges(localRanges);
+                }
+            }, ModalityState.defaultModalityState());
+        } catch (Exception e) {
+            LOG.debug("Error calculating the changes since the last commit", e);
+        }
+    }
+
+    /** The changes between HEAD and [normalizedCurrent], as the IDE's change bars show them. */
+    private static List<Range> ideRanges(@NotNull String normalizedCurrent, @NotNull RendererInfo info) {
+        String headContent = info.headContent;
+        if (headContent == null || !VcsApplicationSettings.getInstance().SHOW_LST_GUTTER_MARKERS) {
+            return Collections.emptyList();
+        }
+        return RangesBuilder.INSTANCE.createRanges(normalizedCurrent, headContent);
     }
 
     private DocumentListener createDocumentListener(@NotNull Document document, @NotNull RendererInfo info) {
@@ -206,6 +238,7 @@ public class GutterRenderingService implements Disposable, GutterDataService.Lis
                 ApplicationManager.getApplication().invokeLater(() -> {
                     if (!disposed.get() && info.renderer != null) {
                         info.renderer.updateRanges(Collections.emptyList());
+                        info.renderer.updateIdeRanges(Collections.emptyList());
                     }
                 }, ModalityState.defaultModalityState());
                 return;
@@ -215,9 +248,9 @@ public class GutterRenderingService implements Disposable, GutterDataService.Lis
                     (Computable<String>) () -> document.getImmutableCharSequence().toString());
             String normalizedCurrent = StringUtil.convertLineSeparators(currentContent);
 
+            List<Range> localRanges = ideRanges(normalizedCurrent, info);
             List<Range> filteredRanges;
             if (info.headContent != null && info.scopeRanges != null) {
-                List<Range> localRanges = RangesBuilder.INSTANCE.createRanges(normalizedCurrent, info.headContent);
                 if (localRanges.isEmpty()) {
                     filteredRanges = new ArrayList<>(info.scopeRanges);
                 } else {
@@ -231,6 +264,7 @@ public class GutterRenderingService implements Disposable, GutterDataService.Lis
             ApplicationManager.getApplication().invokeLater(() -> {
                 if (!disposed.get() && info.renderer != null) {
                     info.renderer.updateRanges(rangesToApply);
+                    info.renderer.updateIdeRanges(localRanges);
                 }
             }, ModalityState.defaultModalityState());
         } catch (Exception e) {

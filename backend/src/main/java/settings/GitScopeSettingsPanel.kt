@@ -23,6 +23,7 @@ class GitScopeSettingsPanel {
     private lateinit var separateGutterRenderingCheckBox: JBCheckBox
     private lateinit var fadeGutterMarkersCheckBox: JBCheckBox
     private lateinit var gutterMarkerOpacitySlider: JSlider
+    private lateinit var scopePopupForIdeChangesCheckBox: JBCheckBox
     private lateinit var scopeFileColorsCheckBox: JBCheckBox
     private lateinit var showUntrackedFilesCheckBox: JBCheckBox
     private lateinit var showDeletedFilesCheckBox: JBCheckBox
@@ -54,6 +55,11 @@ class GitScopeSettingsPanel {
                         .applyToComponent { snapToTicks = true }
                         .component
                 }.enabledIf(fadeCell.selected)
+            }
+            row {
+                scopePopupForIdeChangesCheckBox = checkBox("Use the Git Scope popup for IDE gutter markers")
+                    .comment("Clicking an IDE change marker opens the Git Scope popup instead of the IDE's")
+                    .component
             }
             row {
                 // The page is registered by the frontend module, so it is looked up by display name.
@@ -141,6 +147,10 @@ class GitScopeSettingsPanel {
     var gutterMarkerOpacity: Int
         get() = gutterMarkerOpacitySlider.value
         set(value) { gutterMarkerOpacitySlider.value = value }
+
+    var isScopePopupForIdeChanges: Boolean
+        get() = scopePopupForIdeChangesCheckBox.isSelected
+        set(value) { scopePopupForIdeChangesCheckBox.isSelected = value }
 
     var isScopeFileColors: Boolean
         get() = scopeFileColorsCheckBox.isSelected

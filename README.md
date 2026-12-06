@@ -112,6 +112,16 @@ a popup with the following actions:
 - **Diff** — Open an inline diff showing exactly what changed
 - **Copy** — Copy the original scope-base content to the clipboard
 
+The popup stays inside the editor and shows at most 20 lines of the old text; longer changes scroll inside it. While
+you step through changes with **↑ / ↓**, the popup stays in place, so the buttons stay under the mouse, and the editor
+scrolls each change beside it.
+
+**↑ / ↓** also step through the IDE's own changes since the last commit, in line order. The label at the end of the
+toolbar shows what the current change is compared with: the scope's base (e.g. `master`) or `HEAD`. For a HEAD change,
+rollback, diff and copy work against HEAD. Clicking an IDE change marker opens the IDE's own popup, which only steps
+through HEAD changes; enable **Use the Git Scope popup for IDE gutter markers** in **Settings → Tools → Git Scope** to
+get the Git Scope popup there as well.
+
 An overview stripe on the right-hand scrollbar provides a full-file summary of scope changes, making it easy to spot
 hotspots without scrolling.
 
@@ -285,6 +295,7 @@ Plugin settings are available under **Settings → Tools → Git Scope**:
 |-------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Separate Git Scope and IDE gutter rendering** | When enabled, Git Scope gutter markers are rendered in a dedicated column to the left of the line numbers, separate from the IDE's native markers. When disabled (default), both sets of markers share the same gutter column. |
 | **Fade Git Scope gutter markers** / **Opacity** | When enabled, Git Scope gutter markers are painted semi-transparent at the chosen opacity (20–80%, default 60%), in both merged and separate mode. Off by default. Marker colors themselves are set under **Settings → Editor → Color Scheme → Git Scope**. |
+| **Use the Git Scope popup for IDE gutter markers** | When enabled, clicking an IDE change marker (changes since the last commit) opens the Git Scope popup instead of the IDE's, so **↑ / ↓** keep stepping through both kinds of change. The IDE's own popup, with features such as moving a change to another changelist, is then not available from the gutter. Off by default. |
 | **Color files based on Git Scope**              | When enabled (default), file colors in the project tree and editor tabs reflect the active Git Scope status. Disable to use the IDE's default HEAD-based file coloring.                                                        |
 | **Show untracked files** / **Show deleted files** *(Working Tree)* | Initial state of the matching toggle button in the Git Scope window toolbar, applied the first time a project is opened. Already-open projects keep their own toggle state. Off by default.       |
 | **Navigation marks files as reviewed** *(Review)* | When enabled (default), **Next/Previous Change** marks a file as reviewed once it has stepped through all its changes and moves on to another file. Only applies in **Review Mode**. |

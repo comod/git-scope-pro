@@ -40,6 +40,7 @@ public class GitScopeSettingsConfigurable implements Configurable {
         return settingsComponent.isSeparateGutterRendering() != settings.isSeparateGutterRendering()
             || settingsComponent.isFadeGutterMarkers() != settings.isFadeGutterMarkers()
             || settingsComponent.getGutterMarkerOpacity() != settings.getGutterMarkerOpacity()
+            || settingsComponent.isScopePopupForIdeChanges() != settings.isScopePopupForIdeChanges()
             || settingsComponent.isScopeFileColors() != settings.isScopeFileColors()
             || settingsComponent.isShowUntrackedFiles() != settings.isShowUntrackedFiles()
             || settingsComponent.isShowDeletedFiles() != settings.isShowDeletedFiles()
@@ -53,10 +54,12 @@ public class GitScopeSettingsConfigurable implements Configurable {
         boolean tabColorsChanged = settingsComponent.isScopeFileColors() != settings.isScopeFileColors();
         boolean gutterChanged = settingsComponent.isSeparateGutterRendering() != settings.isSeparateGutterRendering()
             || settingsComponent.isFadeGutterMarkers() != settings.isFadeGutterMarkers()
-            || settingsComponent.getGutterMarkerOpacity() != settings.getGutterMarkerOpacity();
+            || settingsComponent.getGutterMarkerOpacity() != settings.getGutterMarkerOpacity()
+            || settingsComponent.isScopePopupForIdeChanges() != settings.isScopePopupForIdeChanges();
         settings.setSeparateGutterRendering(settingsComponent.isSeparateGutterRendering());
         settings.setFadeGutterMarkers(settingsComponent.isFadeGutterMarkers());
         settings.setGutterMarkerOpacity(settingsComponent.getGutterMarkerOpacity());
+        settings.setScopePopupForIdeChanges(settingsComponent.isScopePopupForIdeChanges());
         settings.setScopeFileColors(settingsComponent.isScopeFileColors());
         /* showUntrackedFiles/showDeletedFiles are only the new-project default (#111): already-open
          * projects have their own toggle state (see State.showUntrackedFiles/showDeletedFiles,
@@ -93,6 +96,7 @@ public class GitScopeSettingsConfigurable implements Configurable {
         settingsComponent.setSeparateGutterRendering(settings.isSeparateGutterRendering());
         settingsComponent.setFadeGutterMarkers(settings.isFadeGutterMarkers());
         settingsComponent.setGutterMarkerOpacity(settings.getGutterMarkerOpacity());
+        settingsComponent.setScopePopupForIdeChanges(settings.isScopePopupForIdeChanges());
         settingsComponent.setScopeFileColors(settings.isScopeFileColors());
         settingsComponent.setShowUntrackedFiles(settings.isShowUntrackedFiles());
         settingsComponent.setShowDeletedFiles(settings.isShowDeletedFiles());
