@@ -28,6 +28,13 @@ final class ReviewProgress {
         steps.lines().add(line);
     }
 
+    /** For the debug log: the lines stepped to in the file, and whether they are about this target and content. */
+    synchronized String describe(@NotNull ReviewTarget target, long stamp) {
+        Steps steps = stepsByFile.get(target.file());
+        if (steps == null) return "no steps recorded";
+        return "stepped to " + steps.lines() + (steps.isAbout(target, stamp) ? "" : " (other scope or content)");
+    }
+
     /** Whether all changes, given by their start lines, were stepped to. The file then starts over. */
     synchronized boolean finish(@NotNull ReviewTarget target, long stamp, @NotNull Collection<Integer> changes) {
         Steps steps = stepsByFile.get(target.file());

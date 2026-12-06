@@ -253,12 +253,13 @@ public final class ChangeNavigationService {
             List<Integer> lines = changeStartLines(currentFilePath, scopeChanges.get(currentFilePath),
                     localChanges.get(currentFilePath));
             Integer target = forward ? firstLineAfter(lines, caretLine) : firstLineBefore(lines, caretLine);
-            recordStep(currentFilePath, scopeChanges.get(currentFilePath), caretLine);
+            Change reviewChange = reviewChange(scopeChanges, localChanges, currentFilePath);
+            recordStep(currentFilePath, reviewChange, caretLine);
             if (target != null) {
-                open(currentFilePath, target, scopeChanges.get(currentFilePath));
+                open(currentFilePath, target, reviewChange);
                 return;
             }
-            ReviewTarget finished = steppedThrough(currentFilePath, scopeChanges.get(currentFilePath), lines);
+            ReviewTarget finished = steppedThrough(currentFilePath, reviewChange, lines);
             // Past the last/first change of this file -> move to the adjacent file.
             int nextIdx = wrapIndex(fileIdx + (forward ? 1 : -1), files.size());
             openFileAtEdge(files, scopeChanges, localChanges, nextIdx, forward);
@@ -302,10 +303,20 @@ public final class ChangeNavigationService {
         if (!lines.isEmpty()) {
             line = firstChange ? lines.get(0) : lines.get(lines.size() - 1);
         }
-        open(path, line, scopeChanges.get(path));
+        open(path, line, reviewChange(scopeChanges, localChanges, path));
     }
 
-    private void open(String path, int line, @Nullable Change scopeChange) {
+    /**
+     * The change of the file that a reviewed mark is about: the scope change, or for a file changed only in
+     * the working tree the local change, as the checkboxes of the tree use.
+     */
+    private static @Nullable Change reviewChange(Map<String, Change> scopeChanges, Map<String, Change> localChanges,
+                                                 String path) {
+        Change scopeChange = scopeChanges.get(path);
+        return scopeChange != null ? scopeChange : localChanges.get(path);
+    }
+
+    private void open(String path, int line, @Nullable Change reviewChange) {
         VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
         if (file == null) {
             LOG.debug("ChangeNavigation: could not resolve file " + path);
@@ -317,7 +328,7 @@ public final class ChangeNavigationService {
         }
         lastNavigatedFile = path;
         lastNavigatedLine = line;
-        recordStep(path, scopeChange, line);
+        recordStep(path, reviewChange, line);
 
         /*
          * Stepping through changes from the tool window should leave the focus there. Asking for the
@@ -356,45 +367,61 @@ public final class ChangeNavigationService {
     // --- Marking files as reviewed ---
 
     /** Where stepping through the file can set a reviewed mark; null when it should not. */
-    private @Nullable ReviewTarget steppingTarget(@Nullable Change scopeChange) {
-        if (scopeChange == null || !GitScopeSettings.getInstance().isNavigationMarksReviewed()
+    private @Nullable ReviewTarget steppingTarget(@Nullable Change reviewChange) {
+        if (reviewChange == null || !GitScopeSettings.getInstance().isNavigationMarksReviewed()
                 || !project.getService(ViewService.class).currentToggles().isReviewMode()) return null;
         MyModel model = project.getService(ViewService.class).getCurrent();
-        return project.getService(ReviewedFilesService.class).target(model.getTargetBranchMap(), scopeChange);
+        return project.getService(ReviewedFilesService.class).target(model.getTargetBranchMap(), reviewChange);
     }
 
-    private void recordStep(String path, @Nullable Change scopeChange, int line) {
-        ReviewTarget target = steppingTarget(scopeChange);
-        if (target != null) reviewProgress.step(target, contentStamp(path), line);
+    private void recordStep(String path, @Nullable Change reviewChange, int line) {
+        ReviewTarget target = steppingTarget(reviewChange);
+        if (target != null) reviewProgress.step(target, contentHash(path), line);
     }
 
     /** The target to mark when navigation stepped to all changes of the file; null otherwise. */
-    private @Nullable ReviewTarget steppedThrough(String path, @Nullable Change scopeChange, List<Integer> lines) {
-        ReviewTarget target = steppingTarget(scopeChange);
-        if (target == null) return null;
-        List<Integer> changes = lines;
-        if (lines.isEmpty()) {
-            // Without markers a new or moved file is one change; in a modified file the changes are unknown.
-            if (scopeChange.getType() == Change.Type.MODIFICATION) return null;
-            changes = List.of(0);
+    private @Nullable ReviewTarget steppedThrough(String path, @Nullable Change reviewChange, List<Integer> lines) {
+        ReviewTarget target = steppingTarget(reviewChange);
+        if (target == null) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("ChangeNavigation: no review mark for " + displayPath(path) + " (change=" + (reviewChange != null)
+                        + ", setting=" + GitScopeSettings.getInstance().isNavigationMarksReviewed()
+                        + ", reviewMode=" + project.getService(ViewService.class).currentToggles().isReviewMode() + ")");
+            }
+            return null;
         }
-        return reviewProgress.finish(target, contentStamp(path), changes) ? target : null;
+        /* A file without markers, such as a moved file or one with only line-ending changes, is one change:
+         * navigation opens it at its first line. */
+        List<Integer> changes = lines.isEmpty() ? List.of(0) : lines;
+        long hash = contentHash(path);
+        boolean finished = reviewProgress.finish(target, hash, changes);
+        if (!finished && LOG.isDebugEnabled()) {
+            LOG.debug("ChangeNavigation: " + displayPath(path) + " not stepped through: changes at " + changes
+                    + ", " + reviewProgress.describe(target, hash));
+        }
+        return finished ? target : null;
     }
 
     private void markReviewed(ReviewTarget target) {
         ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
         if (reviewed.isReviewed(target)) return;
+        LOG.debug("ChangeNavigation: stepped through " + target.path() + ", marked as reviewed");
         reviewed.setReviewed(List.of(target), true);
         ApplicationManager.getApplication().invokeLater(reviewed::refreshTree, project.getDisposed());
     }
 
-    /** Changes with every edit of the file, saved or not. */
-    private static long contentStamp(String path) {
+    /**
+     * Changes when the text of the file changes, saved or not. Not the modification stamp: in split mode
+     * the backend document can get a new one without an edit, when it is synced with the frontend editor.
+     */
+    private static long contentHash(String path) {
         return ApplicationManager.getApplication().runReadAction((Computable<Long>) () -> {
             VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
             if (file == null) return -1L;
             Document document = FileDocumentManager.getInstance().getDocument(file);
-            return document != null ? document.getModificationStamp() : file.getModificationStamp();
+            if (document == null) return file.getModificationStamp();
+            CharSequence text = document.getImmutableCharSequence();
+            return ((long) text.length() << 32) ^ (StringUtil.stringHashCode(text) & 0xFFFFFFFFL);
         });
     }
 

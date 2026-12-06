@@ -211,7 +211,8 @@ A file can be marked as reviewed in three ways:
 - **Checkbox** — Check the file, or a folder to mark all files in it.
 - **Navigation** — Step through the file with **Next Change** / **Previous Change**. Once you have visited all its
   changes and move on to another file, it is marked. Editing the file while stepping through it starts it over. On by
-  default, can be turned off under **Settings → Tools → Git Scope**.
+  default, can be turned off under **Settings → Tools → Git Scope**. Only these actions count, not the arrows of the
+  gutter popup or the IDE's own change navigation.
 - **Diff** — Press **Mark as Reviewed and Go to Next File**, next to the difference arrows in the toolbar of the scope
   diff, or `Ctrl+Shift+S` (`Cmd+Shift+S` on macOS) while the focus is in the diff. On a file that is already reviewed it
   becomes **Move to Next File**, so you can keep pressing it through the files. In the NetBeans, Visual Studio and Qt
