@@ -56,30 +56,29 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
     public boolean scopeFileColors = true;
 
     /**
-     * Initial value of the "Show Untracked Files" toggle (Git Scope window toolbar) for a
-     * project opened for the first time. Already-open projects keep their own toggle state;
-     * changing this has no effect on them.
+     * Initial value of the "Show Untracked Files" toggle (Git Scope window toolbar) for a new scope,
+     * and for the HEAD tab of a project opened for the first time. Existing scopes keep their own
+     * toggle state; changing this has no effect on them.
      * Default: false
      */
     public boolean showUntrackedFiles = false;
 
     /**
-     * Initial value of the "Show Deleted Files" toggle (Git Scope window toolbar) for a
-     * project opened for the first time. Already-open projects keep their own toggle state;
-     * changing this has no effect on them.
+     * Initial value of the "Show Deleted Files" toggle (Git Scope window toolbar), like
+     * {@link #showUntrackedFiles}.
      * Default: false
      */
     public boolean showDeletedFiles = false;
 
     /**
-     * Initial value of the "Review Mode" toggle (Git Scope window toolbar) for a project opened for
-     * the first time. Already-open projects keep their own toggle state. Default: false
+     * Initial value of the "Review Mode" toggle (Git Scope window toolbar), like
+     * {@link #showUntrackedFiles}. Default: false
      */
     public boolean reviewMode = false;
 
     /**
-     * Initial value of the "Hide Reviewed Files" toggle (Git Scope window toolbar) for a project
-     * opened for the first time. Already-open projects keep their own toggle state. Default: false
+     * Initial value of the "Hide Reviewed Files" toggle (Git Scope window toolbar), like
+     * {@link #showUntrackedFiles}. Default: false
      */
     public boolean hideReviewedFiles = false;
 

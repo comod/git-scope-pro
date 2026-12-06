@@ -23,6 +23,7 @@ import implementation.lineStatusTracker.MyLineStatusTrackerImpl;
 import model.Debounce;
 import model.MyModel;
 import model.MyModelBase;
+import model.ScopeToggles;
 import model.TargetBranchMap;
 import org.jetbrains.annotations.NotNull;
 import settings.GitScopeSettings;
@@ -183,7 +184,7 @@ public class ViewService implements Disposable {
     }
 
     /**
-     * Seeds this project's untracked/deleted-file (#111) and review toggles from the application-level
+     * Seeds the HEAD tab's untracked/deleted-file (#111) and review toggles from the application-level
      * "new project" default the first time they're touched. Once seeded, a project's own stored
      * value is authoritative -- later changes to the Settings default no longer affect it.
      */
@@ -325,6 +326,10 @@ public class ViewService implements Disposable {
                 myModel.setCustomTabName(customTabName);
             }
 
+            // A scope saved before scopes had their own toggles keeps those the project had.
+            ScopeToggles.Saved toggles = myModelBase.getSavedToggles();
+            myModel.setSavedToggles(toggles != null ? toggles : ScopeToggles.Saved.copyOf(state.headToggles()));
+
             collection.add(myModel);
         });
 
@@ -358,6 +363,7 @@ public class ViewService implements Disposable {
             if (customTabName != null && !customTabName.isEmpty()) {
                 myModelBase.setCustomTabName(customTabName);
             }
+            myModelBase.setSavedToggles(ScopeToggles.Saved.copyOf(myModel.getToggles()));
 
             modelData.add(myModelBase);
         });
@@ -504,7 +510,7 @@ public class ViewService implements Disposable {
     }
 
     private void initHeadTab() {
-        this.myHeadModel = new MyModel(true);
+        this.myHeadModel = new MyModel(state.headToggles());
         this.cachedCurrentModel = myHeadModel;
         toolWindowService.addTab(myHeadModel, GitService.BRANCH_HEAD, false);
         subscribeToObservable(myHeadModel);
@@ -769,7 +775,7 @@ public class ViewService implements Disposable {
         // serialize collection behind a single-threaded executor
         final DisposalToken token = this.disposalToken;
         changesExecutor.execute(() -> {
-            changesService.collectChangesWithCallback(finalTargetBranchMap, result -> {
+            changesService.collectChangesWithCallback(finalTargetBranchMap, model.getToggles(), result -> {
                 if (result == null) {
                     /* Superseded or cancelled by a newer collection, which owns the model now.
                        Complete the future anyway so chained UI work (e.g. the file-colors refresh
@@ -854,6 +860,12 @@ public class ViewService implements Disposable {
         this.collection.add(model);
         subscribeToObservable(model);
         return model;
+    }
+
+    /** The toolbar toggles of the current tab; those of the HEAD tab before the tabs exist. */
+    public @NotNull ScopeToggles currentToggles() {
+        MyModel current = getCurrent();
+        return current != null ? current.getToggles() : project.getService(State.class).headToggles();
     }
 
     public MyModel getCurrent() {

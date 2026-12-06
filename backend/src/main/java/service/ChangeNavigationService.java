@@ -358,7 +358,7 @@ public final class ChangeNavigationService {
     /** Where stepping through the file can set a reviewed mark; null when it should not. */
     private @Nullable ReviewTarget steppingTarget(@Nullable Change scopeChange) {
         if (scopeChange == null || !GitScopeSettings.getInstance().isNavigationMarksReviewed()
-                || !project.getService(state.State.class).getReviewModeEnabled()) return null;
+                || !project.getService(ViewService.class).currentToggles().isReviewMode()) return null;
         MyModel model = project.getService(ViewService.class).getCurrent();
         return project.getService(ReviewedFilesService.class).target(model.getTargetBranchMap(), scopeChange);
     }

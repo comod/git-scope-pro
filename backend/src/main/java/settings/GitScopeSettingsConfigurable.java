@@ -63,9 +63,9 @@ public class GitScopeSettingsConfigurable implements Configurable {
         settings.setGutterMarkerOpacity(settingsComponent.getGutterMarkerOpacity());
         settings.setScopePopupForIdeChanges(settingsComponent.isScopePopupForIdeChanges());
         settings.setScopeFileColors(settingsComponent.isScopeFileColors());
-        /* The toolbar toggles are only the new-project default (#111): already-open projects have their own
-         * toggle state (see State, flipped via the Git Scope window buttons) and are intentionally not
-         * refreshed here. */
+        /* The toolbar toggles are only the default for new scopes (#111): existing scopes have their own
+         * toggle state (see ScopeToggles, flipped via the Git Scope window buttons) and are intentionally
+         * not refreshed here. */
         settings.setShowUntrackedFiles(settingsComponent.isShowUntrackedFiles());
         settings.setShowDeletedFiles(settingsComponent.isShowDeletedFiles());
         settings.setReviewMode(settingsComponent.isReviewMode());

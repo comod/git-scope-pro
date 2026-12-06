@@ -21,6 +21,7 @@ import git4idea.repo.GitRepository;
 import git4idea.repo.GitRepositoryManager;
 import implementation.compare.ChangesService;
 import model.MyModel;
+import model.ScopeToggles;
 import model.TargetBranchMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -57,8 +58,8 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
     private final Set<MarkKey> changed = new HashSet<>();
     /** Marks that are about unsaved edits, until the IDE saved them. */
     private final Set<MarkKey> unsaved = new HashSet<>();
-    /** The diffs that can be open. */
-    private final Set<ScopeDiffChain> diffs = Collections.newSetFromMap(new WeakHashMap<>());
+    /** The diffs that can be open, with the toggles of the scope each was opened from. */
+    private final Map<ScopeDiffChain, ScopeToggles> diffs = new WeakHashMap<>();
 
     public ReviewedFilesService(Project project) {
         this.project = project;
@@ -76,14 +77,24 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
         data = state;
     }
 
+    /** Whether the current scope leaves the reviewed files out. */
     public boolean hidesReviewed() {
-        state.State toggles = project.getService(state.State.class);
-        return toggles.getReviewModeEnabled() && toggles.getHideReviewedFiles();
+        return project.getService(ViewService.class).currentToggles().hidesReviewed();
     }
 
-    /** The files that "Hide Reviewed Files" hides now. */
+    /** The files that "Hide Reviewed Files" hides now in the current scope. */
     public @NotNull Predicate<ReviewTarget> hiddenFiles() {
-        return hidesReviewed() ? this::isReviewed : target -> false;
+        return hiddenFiles(project.getService(ViewService.class).currentToggles());
+    }
+
+    private @NotNull Predicate<ReviewTarget> hiddenFiles(@NotNull ScopeToggles toggles) {
+        return toggles.hidesReviewed() ? this::isReviewed : target -> false;
+    }
+
+    /** The toggles of the scope the diff was opened from, or of the current scope without a diff. */
+    public @NotNull ScopeToggles toggles(@Nullable ScopeDiffChain diff) {
+        ScopeToggles toggles = diff == null ? null : diffs.get(diff);
+        return toggles != null ? toggles : project.getService(ViewService.class).currentToggles();
     }
 
     /** Whether the file is marked, and neither edited nor found changed by {@link #verify} since. */
@@ -254,16 +265,19 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
         return data.scopes.size() + " scopes, " + files + " files";
     }
 
-    /** Keeps the files of the diff up to date with {@link #hiddenFiles} while it is open. On the EDT. */
-    public void addDiff(@NotNull ScopeDiffChain diff) {
-        diffs.add(diff);
+    /**
+     * Keeps the files of the diff up to date with the files that the toggles of its scope hide, while it is
+     * open. On the EDT.
+     */
+    public void addDiff(@NotNull ScopeDiffChain diff, @NotNull ScopeToggles toggles) {
+        diffs.put(diff, toggles);
     }
 
     /** Updates the files of the open diffs after marks or review toggles changed. On the EDT. */
     public void refreshDiffs() {
-        if (diffs.isEmpty()) return;
-        Predicate<ReviewTarget> hidden = hiddenFiles();
-        for (ScopeDiffChain diff : new ArrayList<>(diffs)) diff.update(hidden);
+        for (Map.Entry<ScopeDiffChain, ScopeToggles> diff : new ArrayList<>(diffs.entrySet())) {
+            diff.getKey().update(hiddenFiles(diff.getValue()));
+        }
     }
 
     /** Redraws the Git Scope tree, and updates the open diffs, after marks or review toggles changed. */

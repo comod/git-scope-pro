@@ -79,7 +79,7 @@ class GitScopeSettingsPanel {
                     .component
             }
         }
-        group("Git Scope Window (default for new projects)") {
+        group("Git Scope Window (default for new scopes)") {
             row {
                 showUntrackedFilesCheckBox = checkBox("Display untracked files")
                     .comment("Initial state of the \"Show Untracked Files\" toggle in the Git Scope window")

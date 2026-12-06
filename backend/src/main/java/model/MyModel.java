@@ -3,6 +3,7 @@ package model;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.ChangesUtil;
 import git4idea.repo.GitRepository;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import service.GitService;
 import utils.ScopeRefRange;
@@ -25,13 +26,25 @@ public class MyModel extends MyModelBase {
     private Map<String, Change> localChangesMap; // Cached map of local changes by file path
     private boolean isActive;
     private String customTabName; // Added field for custom tab name
+    /** The toggles of the HEAD tab, kept by the project; null in a scope, which has its own. */
+    private final @Nullable ScopeToggles headToggles;
 
-    public MyModel(boolean isHeadTab) {
-        this.isHeadTab = isHeadTab;
+    /** The HEAD tab. */
+    public MyModel(@NotNull ScopeToggles headToggles) {
+        this.isHeadTab = true;
+        this.headToggles = headToggles;
     }
 
+    /** A scope, with the toggles from the settings until it gets its saved ones. */
     public MyModel() {
         this.isHeadTab = false;
+        this.headToggles = null;
+        this.toggles = ScopeToggles.Saved.defaults();
+    }
+
+    /** The toolbar toggles of this tab. */
+    public @NotNull ScopeToggles getToggles() {
+        return headToggles != null ? headToggles : toggles;
     }
 
     public boolean isHeadTab() {

@@ -10,11 +10,16 @@
     - A file becomes unreviewed when its content or the scope's version of it changes. Marks are saved per branch and
       scope.
     - Hide Reviewed Files leaves only the remaining files in the list, and change navigation skips the hidden ones.
-    - Both toggles have a default for new projects in the settings, next to the untracked and deleted files.
+    - Both toggles have a default for new scopes in the settings, next to the untracked and deleted files.
 - Clicking the selected file or folder in the Git Scope window again now unselects it
 - Previous/Next in the Git Scope gutter popup also steps through the IDE's own changes since the last commit, in line
   order; the popup shows whether a change is compared with the scope's base or HEAD
     - A new setting, off by default, opens the Git Scope popup for the IDE's change markers too.
+
+### Changed
+
+- Each scope has its own Show Untracked Files, Show Deleted Files, Review Mode and Hide Reviewed Files toggles, and a
+  new scope starts from the defaults in the settings. Existing scopes keep the toggles the project had.
 
 ### Fixes
 

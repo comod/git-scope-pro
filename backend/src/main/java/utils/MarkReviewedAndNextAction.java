@@ -15,7 +15,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import service.ReviewTarget;
 import service.ReviewedFilesService;
-import state.State;
 
 import java.util.List;
 
@@ -36,7 +35,8 @@ public final class MarkReviewedAndNextAction extends DumbAwareAction {
     public void update(@NotNull AnActionEvent e) {
         Project project = e.getProject();
         ReviewTarget target = target(e);
-        boolean visible = project != null && target != null && project.getService(State.class).getReviewModeEnabled();
+        boolean visible = project != null && target != null
+                && project.getService(ReviewedFilesService.class).toggles(chain(e)).isReviewMode();
         e.getPresentation().setEnabledAndVisible(visible);
         if (!visible) return;
         Presentation presentation = e.getPresentation();
@@ -65,7 +65,7 @@ public final class MarkReviewedAndNextAction extends DumbAwareAction {
         reviewed.setReviewed(List.of(target), true);
 
         // Without a chain the diff shows a single file. A file that gets hidden makes the diff move by itself.
-        if (chain != null && !reviewed.hidesReviewed()) chain.goToNext();
+        if (chain != null && !reviewed.toggles(chain).hidesReviewed()) chain.goToNext();
         reviewed.refreshDiffs();
 
         // The tree rebuild is slow with many files: let the diff move first.

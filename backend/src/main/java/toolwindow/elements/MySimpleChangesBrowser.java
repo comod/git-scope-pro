@@ -21,7 +21,6 @@ import model.MyModel;
 import service.ReviewTarget;
 import service.ReviewedFilesService;
 import service.ViewService;
-import state.State;
 import com.intellij.openapi.vcs.changes.actions.diff.ChangeDiffRequestProducer;
 import com.intellij.openapi.vcs.changes.ui.ChangeDiffRequestChain;
 import com.intellij.openapi.vcs.changes.ui.ChangesBrowserNode;
@@ -119,7 +118,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         allChanges = changes;
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
         MyModel model = myProject.getService(ViewService.class).getCurrent();
-        boolean reviewMode = myProject.getService(State.class).getReviewModeEnabled();
+        boolean reviewMode = myProject.getService(ViewService.class).currentToggles().isReviewMode();
         List<Change> shown = new ArrayList<>();
         Set<Object> included = new HashSet<>();
         for (Change change : changes) {
@@ -152,7 +151,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     }
 
     private Set<Object> reviewedChanges() {
-        if (!myProject.getService(State.class).getReviewModeEnabled()) return Set.of();
+        if (!myProject.getService(ViewService.class).currentToggles().isReviewMode()) return Set.of();
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
         MyModel model = myProject.getService(ViewService.class).getCurrent();
         return new HashSet<>(ContainerUtil.filter(shownChanges, change -> reviewed.isReviewed(model, change)));
@@ -203,7 +202,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
 
     /** Redisplays the files after marks or review toggles changed. */
     public void refreshReviewed() {
-        if (!getViewer().isShowCheckboxes() && !myProject.getService(State.class).getReviewModeEnabled()) return;
+        if (!getViewer().isShowCheckboxes() && !myProject.getService(ViewService.class).currentToggles().isReviewMode()) return;
         boolean hide = myProject.getService(ReviewedFilesService.class).hidesReviewed();
         List<Object> expanded = expandedBeforeHide;
         // Hide turns on: keep the expanded folders. Hide turns off: expand again those the hidden tree dropped.
@@ -491,7 +490,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         if (entries.isEmpty()) return;
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
         utils.ScopeDiffChain chain = new utils.ScopeDiffChain(entries.getList(), entries.getSelectedIndex(), reviewed.hiddenFiles());
-        reviewed.addDiff(chain);
+        reviewed.addDiff(chain, myProject.getService(ViewService.class).currentToggles());
         updateDiffContext(chain);
         utils.ScopeDiffFile.show(myProject, chain, new DiffDialogHints(null, this));
     }
