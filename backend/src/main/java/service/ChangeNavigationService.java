@@ -1,5 +1,6 @@
 package service;
 
+import com.intellij.diff.DiffDialogHints;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.diagnostic.Logger;
@@ -15,6 +16,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import implementation.gutter.Range;
 import implementation.gutter.RangesBuilder;
 import model.MyModel;
+import model.ScopeToggles;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import rpc.ChangeNavDirection;
@@ -22,6 +24,8 @@ import settings.GitScopeSettings;
 import system.Defs;
 import utils.FileOpener;
 import utils.FileTreeOrder;
+import utils.ScopeDiffChain;
+import utils.ScopeDiffFile;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,7 +60,7 @@ public final class ChangeNavigationService {
 
     /**
      * Cache of the diff editor-tab file per changed-file path. Reusing the same
-     * ChainDiffVirtualFile instance means DiffEditorTabFilesManager focuses the already-open diff
+     * diff file instance means DiffEditorTabFilesManager focuses the already-open diff
      * tab instead of opening a duplicate. Each entry is tagged with the scope base revision it was
      * built from, so switching scope/target rebuilds the diff instead of focusing a stale one.
      */
@@ -64,7 +68,7 @@ public final class ChangeNavigationService {
 
     private final ReviewProgress reviewProgress = new ReviewProgress();
 
-    private record CachedDiff(com.intellij.diff.editor.ChainDiffVirtualFile file, String signature) {
+    private record CachedDiff(VirtualFile file, String signature) {
     }
 
     public ChangeNavigationService(Project project) {
@@ -168,8 +172,9 @@ public final class ChangeNavigationService {
 
         String scopeName = scopeDisplayName(viewService);
         final String path = targetPath;
-        ReviewTarget reviewTarget = project.getService(ReviewedFilesService.class)
-                .target(viewService.getCurrent().getTargetBranchMap(), change);
+        ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
+        ReviewTarget reviewTarget = reviewed.target(viewService.getCurrent().getTargetBranchMap(), change);
+        ScopeToggles toggles = viewService.currentToggles();
         // The scope is part of it: the diff marks the file as reviewed in the scope it was opened from.
         final String signature = changeSignature(change) + (reviewTarget == null ? "" : "|" + reviewTarget.scope());
         ApplicationManager.getApplication().invokeLater(() -> {
@@ -196,11 +201,12 @@ public final class ChangeNavigationService {
 
             var producer = utils.ScopeDiff.buildProducer(project, change, scopeName, reviewTarget);
             if (producer == null) return;
-            var chain = com.intellij.diff.chains.SimpleDiffRequestChain.fromProducer(producer);
-            String title = new java.io.File(path).getName();
-            var diffFile = new com.intellij.diff.editor.ChainDiffVirtualFile(chain, title);
-            openDiffFiles.put(path, new CachedDiff(diffFile, signature));
-            diffManager.showDiffFile(diffFile, true);
+            // The same diff as the tree's, with a single file.
+            var chain = new ScopeDiffChain(List.of(new ScopeDiffChain.Entry(producer, reviewTarget)), 0,
+                    reviewed.hiddenFiles(toggles));
+            reviewed.addDiff(chain, toggles);
+            VirtualFile diffFile = ScopeDiffFile.show(project, chain, DiffDialogHints.DEFAULT);
+            if (diffFile != null) openDiffFiles.put(path, new CachedDiff(diffFile, signature));
             highlightTreeFor(path);
         });
     }

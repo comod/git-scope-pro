@@ -43,16 +43,20 @@ class ScopeDiffFile(private val chain: ScopeDiffChain) :
         /**
          * Opens [chain] in an editor tab, or in its own window if the diff settings say so. In a dialog, as a
          * frame or with an external diff tool, the platform shows it instead, with the button in its usual place.
+         *
+         * @return the file of the editor tab, which shows the diff again; null when the platform showed it
          */
         @JvmStatic
-        fun show(project: Project, chain: ScopeDiffChain, hints: DiffDialogHints) {
+        fun show(project: Project, chain: ScopeDiffChain, hints: DiffDialogHints): ScopeDiffFile? {
             if (ExternalDiffSettings.instance.isExternalToolsEnabled || Registry.`is`("show.diff.as.frame", false) ||
                 ModalityState.current() != ModalityState.nonModal() || hints.mode != null || hints.windowConsumer != null
             ) {
                 DiffManager.getInstance().showDiff(project, chain, hints)
-                return
+                return null
             }
-            DiffEditorTabFilesManager.getInstance(project).showDiffFile(ScopeDiffFile(chain), true)
+            val file = ScopeDiffFile(chain)
+            DiffEditorTabFilesManager.getInstance(project).showDiffFile(file, true)
+            return file
         }
     }
 }
