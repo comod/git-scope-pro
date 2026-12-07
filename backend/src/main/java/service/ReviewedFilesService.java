@@ -82,12 +82,8 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
         return project.getService(ViewService.class).currentToggles().hidesReviewed();
     }
 
-    /** The files that "Hide Reviewed Files" hides now in the current scope. */
-    public @NotNull Predicate<ReviewTarget> hiddenFiles() {
-        return hiddenFiles(project.getService(ViewService.class).currentToggles());
-    }
-
-    private @NotNull Predicate<ReviewTarget> hiddenFiles(@NotNull ScopeToggles toggles) {
+    /** The files that "Hide Reviewed Files" hides now in the scope with these toggles. */
+    public @NotNull Predicate<ReviewTarget> hiddenFiles(@NotNull ScopeToggles toggles) {
         return toggles.hidesReviewed() ? this::isReviewed : target -> false;
     }
 

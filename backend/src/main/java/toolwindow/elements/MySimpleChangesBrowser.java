@@ -51,6 +51,8 @@ import java.util.function.Supplier;
 public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private static final com.intellij.openapi.diagnostic.Logger LOG = Defs.getLogger(MySimpleChangesBrowser.class);
     private final Project myProject;
+    /** The tab this browser shows, which need not be the selected one. */
+    private final MyModel myModel;
 
     // Instance-level actions to avoid static references that prevent plugin unloading
     // Use lazy initialization since super() constructor may call createToolbarActions() before field initialization
@@ -97,9 +99,11 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
      * This MUST be called from the EDT, but only AFTER all slow operations
      * have been completed in background threads.
      */
-    private MySimpleChangesBrowser(@NotNull Project project, @NotNull Collection<? extends Change> preparedChanges) {
+    private MySimpleChangesBrowser(@NotNull Project project, @NotNull MyModel model,
+                                   @NotNull Collection<? extends Change> preparedChanges) {
         super(project, false, true);
         this.myProject = project;
+        this.myModel = model;
         setChangesToDisplay(preparedChanges);
         setInclusionChangedListener(this::onReviewedChanged);
 
@@ -117,13 +121,13 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private void display(Collection<? extends Change> changes, boolean refresh) {
         allChanges = changes;
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
-        MyModel model = myProject.getService(ViewService.class).getCurrent();
-        boolean reviewMode = myProject.getService(ViewService.class).currentToggles().isReviewMode();
+        boolean reviewMode = myModel.getToggles().isReviewMode();
+        boolean hide = myModel.getToggles().hidesReviewed();
         List<Change> shown = new ArrayList<>();
         Set<Object> included = new HashSet<>();
         for (Change change : changes) {
-            boolean isReviewed = reviewMode && reviewed.isReviewed(model, change);
-            if (isReviewed && reviewed.hidesReviewed()) continue;
+            boolean isReviewed = reviewMode && reviewed.isReviewed(myModel, change);
+            if (isReviewed && hide) continue;
             shown.add(change);
             if (isReviewed) included.add(change);
         }
@@ -151,10 +155,9 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     }
 
     private Set<Object> reviewedChanges() {
-        if (!myProject.getService(ViewService.class).currentToggles().isReviewMode()) return Set.of();
+        if (!myModel.getToggles().isReviewMode()) return Set.of();
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
-        MyModel model = myProject.getService(ViewService.class).getCurrent();
-        return new HashSet<>(ContainerUtil.filter(shownChanges, change -> reviewed.isReviewed(model, change)));
+        return new HashSet<>(ContainerUtil.filter(shownChanges, change -> reviewed.isReviewed(myModel, change)));
     }
 
     /** Equal changes only have the same paths; their bases can differ. */
@@ -202,8 +205,8 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
 
     /** Redisplays the files after marks or review toggles changed. */
     public void refreshReviewed() {
-        if (!getViewer().isShowCheckboxes() && !myProject.getService(ViewService.class).currentToggles().isReviewMode()) return;
-        boolean hide = myProject.getService(ReviewedFilesService.class).hidesReviewed();
+        if (!getViewer().isShowCheckboxes() && !myModel.getToggles().isReviewMode()) return;
+        boolean hide = myModel.getToggles().hidesReviewed();
         List<Object> expanded = expandedBeforeHide;
         // Hide turns on: keep the expanded folders. Hide turns off: expand again those the hidden tree dropped.
         if (!hide) expandedBeforeHide = null;
@@ -220,7 +223,6 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
 
     private void onReviewedChanged() {
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
-        MyModel model = myProject.getService(ViewService.class).getCurrent();
         Set<Object> checked = new HashSet<>(getViewer().getIncludedSet());
         // Write only the checkboxes the user changed: the others can show older marks than the stored ones.
         List<Change> toggled = ContainerUtil.filter(shownChanges, c -> checked.contains(c) != lastIncluded.contains(c));
@@ -228,7 +230,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         List<ReviewTarget> unmarked = new ArrayList<>();
         boolean failed = false;
         for (Change change : toggled) {
-            ReviewTarget target = reviewed.target(model.getTargetBranchMap(), change);
+            ReviewTarget target = reviewed.target(myModel.getTargetBranchMap(), change);
             if (target == null) failed = true;
             else (checked.contains(change) ? marked : unmarked).add(target);
         }
@@ -236,7 +238,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         reviewed.setReviewed(marked, true);
         reviewed.setReviewed(unmarked, false);
         // A checkbox without a stored mark goes back to its stored state.
-        if (failed || !toggled.isEmpty() && reviewed.hidesReviewed()) refreshReviewed();
+        if (failed || !toggled.isEmpty() && myModel.getToggles().hidesReviewed()) refreshReviewed();
     }
 
     @Override
@@ -377,11 +379,12 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
      * before safely creating the component on the EDT.
      *
      * @param project The project
+     * @param model   The tab the browser shows
      * @param changes The changes to display
      * @return A CompletableFuture that will complete with the created browser component
      */
     public static CompletableFuture<MySimpleChangesBrowser> createAsync(@NotNull Project project,
-                                                                        @NotNull VcsTree vcsTree,
+                                                                        @NotNull MyModel model,
                                                                         @NotNull Collection<? extends Change> changes) {
         CompletableFuture<MySimpleChangesBrowser> future = new CompletableFuture<>();
         if (project.isDisposed()) {
@@ -396,7 +399,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
                     return;
                 }
                 // No pre-processing: SimpleAsyncChangesBrowser will handle async work internally
-                MySimpleChangesBrowser browser = new MySimpleChangesBrowser(project, changes);
+                MySimpleChangesBrowser browser = new MySimpleChangesBrowser(project, model, changes);
                 future.complete(browser);
             } catch (Throwable t) {
                 future.completeExceptionally(t);
@@ -453,7 +456,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
 
     private @Nullable ReviewTarget reviewTarget(Change change) {
         return myProject.getService(ReviewedFilesService.class)
-                .target(myProject.getService(ViewService.class).getCurrent().getTargetBranchMap(), change);
+                .target(myModel.getTargetBranchMap(), change);
     }
 
     /**
@@ -469,13 +472,12 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
             return;
         }
         Object selected = selection.getList().get(Math.max(0, selection.getSelectedIndex()));
-        MyModel model = myProject.getService(ViewService.class).getCurrent();
         Supplier<List<Change>> order = displayOrder();
         ApplicationManager.getApplication().executeOnPooledThread(() -> {
             List<Change> all = order.get();
             ApplicationManager.getApplication().invokeLater(() -> {
                 // Another scope was selected meanwhile.
-                if (myProject.getService(ViewService.class).getCurrent() != model) return;
+                if (myProject.getService(ViewService.class).getCurrent() != myModel) return;
                 showScopeDiff(ListSelection.createAt(new ArrayList<>(all), Math.max(0, all.indexOf(selected))));
             }, myProject.getDisposed());
         });
@@ -489,21 +491,15 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         });
         if (entries.isEmpty()) return;
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
-        utils.ScopeDiffChain chain = new utils.ScopeDiffChain(entries.getList(), entries.getSelectedIndex(), reviewed.hiddenFiles());
-        reviewed.addDiff(chain, myProject.getService(ViewService.class).currentToggles());
+        utils.ScopeDiffChain chain = new utils.ScopeDiffChain(entries.getList(), entries.getSelectedIndex(),
+                reviewed.hiddenFiles(myModel.getToggles()));
+        reviewed.addDiff(chain, myModel.getToggles());
         updateDiffContext(chain);
         utils.ScopeDiffFile.show(myProject, chain, new DiffDialogHints(null, this));
     }
 
     private String getScopeDisplayName() {
-        try {
-            ViewService vs = myProject.getService(ViewService.class);
-            if (vs != null) {
-                model.MyModel m = vs.getCurrent();
-                if (m != null) return m.getDisplayName();
-            }
-        } catch (Exception ignored) {}
-        return "";
+        return myModel.getDisplayName();
     }
 
     @Override

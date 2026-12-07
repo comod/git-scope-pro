@@ -10,6 +10,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import implementation.compare.ChangesService;
+import model.MyModel;
 import service.ViewService;
 import state.WindowPositionTracker;
 import state.WindowPositionTracker.ScrollPosition;
@@ -33,6 +34,8 @@ public class VcsTree extends JPanel {
     private static final int UPDATE_TIMEOUT_SECONDS = 30;
 
     private final Project project;
+    /** The tab this tree shows. */
+    private final MyModel model;
     private final WindowPositionTracker positionTracker;
 
     private final AtomicLong updateSequence = new AtomicLong(0);
@@ -52,8 +55,9 @@ public class VcsTree extends JPanel {
     private MySimpleChangesBrowser singleBrowser = null;
     private CompletableFuture<MySimpleChangesBrowser> pendingBrowserCreation = null;
 
-    public VcsTree(Project project) {
+    public VcsTree(Project project, MyModel model) {
         this.project = project;
+        this.model = model;
         this.positionTracker = new WindowPositionTracker(
                 this::getCurrentTabId,
                 this::onVcsTreeLoaded,
@@ -293,7 +297,7 @@ public class VcsTree extends JPanel {
                     // Create single browser instance
                     LOG.debug("VcsTree: Creating single browser instance");
                     CompletableFuture<MySimpleChangesBrowser> creationFuture =
-                            MySimpleChangesBrowser.createAsync(project, this, changesCopy)
+                            MySimpleChangesBrowser.createAsync(project, model, changesCopy)
                                     .thenApply(newBrowser -> {
                                         singleBrowser = newBrowser;
                                         pendingBrowserCreation = null;
