@@ -3,34 +3,18 @@
 ### Added
 
 - Added [Review Mode to the Git Scope window](https://github.com/comod/git-scope-pro/issues/120) to keep track of
-  reviewed files (contributed in [#121](https://github.com/comod/git-scope-pro/pull/121))
-    - Files are marked with a checkbox, from the diff toolbar, or by stepping through all their changes with
-      Next/Previous Change (can be turned off in the settings). The diff button sits next to the difference
-      arrows and has a shortcut, Ctrl+Shift+S (Cmd+Shift+S on macOS); on a reviewed file it moves to the next file.
-    - A file becomes unreviewed when its content or the scope's version of it changes. Marks are saved per branch and
-      scope.
-    - Hide Reviewed Files leaves only the remaining files in the list, and change navigation skips the hidden ones.
-    - Both toggles have a default for new scopes in the settings, next to the untracked and deleted files.
+  reviewed files, with an option to hide them (contributed in [#121](https://github.com/comod/git-scope-pro/pull/121))
+- The Git Scope gutter popup also steps through the IDE's own changes since the last commit
 - Clicking the selected file or folder in the Git Scope window again now unselects it
-- Previous/Next in the Git Scope gutter popup also steps through the IDE's own changes since the last commit, in line
-  order; the popup shows whether a change is compared with the scope's base or HEAD
-    - A new setting, off by default, opens the Git Scope popup for the IDE's change markers too.
 
 ### Changed
 
-- Each scope has its own Show Untracked Files, Show Deleted Files, Review Mode and Hide Reviewed Files toggles, and a
-  new scope starts from the defaults in the settings. Existing scopes keep the toggles the project had.
+- Each scope has its own Git Scope window toggles, with defaults for new scopes in the settings
 
 ### Fixes
 
-- Fixed the Git Scope gutter popup being drawn outside the editor, sometimes at the bottom of the screen, when the
-  change runs past the editor's edge or the diff is large
-    - The popup now stays inside the visible editor and is at most 20 lines and half the editor high; longer diffs
-      scroll inside it.
-    - Previous/Next Change keeps the popup in place, so the buttons stay under the mouse, and scrolls the change
-      beside it.
-- Copy in the Git Scope gutter popup now copies the old lines of the change, like the IDE's popup, instead of the
-  current ones, so it also works for deleted lines
+- Fixed the Git Scope gutter popup being drawn outside the editor when the change is near its edge or large
+- Fixed Copy in the Git Scope gutter popup copying the current lines instead of the old ones
 
 ## [2026.2.5]
 

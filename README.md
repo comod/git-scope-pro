@@ -19,6 +19,8 @@ in the **Git Scope** tool window. The currently selected scope visualizes change
 - **Custom scope** — Enables filtered search, replace, and inspection operations
 - **Status bar widget** — Displays the current scope selection
 
+In **Review Mode**, you can also check off the files of a scope as you review them.
+
 ### Plugin Basics
 
 The plugin will add a new tool window named **Git Scope**:
@@ -49,7 +51,7 @@ In the "New*" tab you get a few different options to define the scope:
 2. Alternatively, you can manually type the branch, tag or git reference and press Enter. A git reference can be any
    valid git reference such as `HEAD~2`, `<long hash>`, `<short hash>`, ...
 3. If you want to bind the scope to the common ancestor for `HEAD` and the current selected scope reference, you can
-   check the common ancestor checkbox. This makes it possible to for example select `master` and your scope will be
+   check **Only Changes Since Common Ancestor**. This makes it possible to for example select `master` and your scope will be
    compared to the common ancestor of `master` and `HEAD`. And you are free to pull new changes onto `master` without
    affecting the scope.
 4. If the list of branches is long, it can be filtered using the search box.
@@ -63,26 +65,28 @@ built-in speed search — just start typing to narrow down the list.
 ![](docs/toolwindow.png)
 
 The toolbar above the change list follows one rule: action icons that operate on the current selection (**Diff**,
-**Select Opened File**) stay on the left, and icons that change how the list is presented (**Group By**, **Show
-Deleted Files**, **Show Untracked Files**, **Review Mode**, **Hide Reviewed Files**) are right-aligned:
+**Select Opened File**) stay on the left, and icons that change how the list is presented are right-aligned:
 
 ![](docs/toolbar_toggles.png)
 
-**Show Untracked Files** and **Show Deleted Files** are toggles — off by default — for whether untracked
-(unversioned) and locally deleted files show up in the Git Scope view. Each scope has its own toggle state, saved with
-it. The initial value for new scopes can be changed under **Settings → Tools → Git Scope** (see **Settings** below);
-once a scope exists, it keeps its own toggle state independent of that default.
+1. **Group By** — Group the files by directory, module or repository
+2. **Show Deleted Files** — Show locally deleted files
+3. **Show Untracked Files** — Show untracked (unversioned) files
+4. **Review Mode** — Show a checkbox per file to keep track of reviewed files (see **Review Mode** below)
+5. **Hide Reviewed Files** — Remove the reviewed files from the list (only available in **Review Mode**)
 
-**Review Mode** and **Hide Reviewed Files** are also toggles of each scope, off by default, with their initial value
-for new scopes in the same settings; see **Review Mode** below.
+The toggles 2–5 are off by default. Each scope has its own toggle state, saved with it. The initial value for new
+scopes can be changed under **Settings → Tools → Git Scope** (see **Settings** below); once a scope exists, it keeps
+its own toggle state independent of that default.
 
 Right click on any file will present a number of actions:
 
 ![](docs/context_menu.png)
 
-- **Show Diff**: Opens a diff window showing the diff of the selected file (s) `<selected-scope>..working tree`
-- **Show Diff in a New Tab**: The same diff, opened as a regular editor tab instead of the diff window
+- **Show Diff**: Opens the scope diff of the selected file (s) `<selected-scope>..working tree`
+- **Show Diff in a New Tab**: The same diff, opened in a new editor tab
 - **Show in Project**: Highlight this file in the Project tool window
+- **Copy Path/Reference...**: Copies the path or reference of the file, like in the Project tool window
 - **Create Patch...**: Opens a dialog to save the selected file (s) scope diff as a `.patch` file
 - **Copy as Patch to Clipboard**: Copies the selected file (s) scope diff as a unified patch directly to the clipboard
 - **Rollback...**: Rollback the selected files (s) to `<selected-scope>` version. Note that this will checkout the
@@ -110,10 +114,13 @@ a popup with the following actions:
 
 - **↑ / ↓** — Navigate to the previous or next change
 - **↺** — Rollback this change to the scope base version
-- **Diff** — Open an inline diff showing exactly what changed
+- **Diff** — Open this change in the diff viewer
 - **Copy** — Copy the original scope-base content to the clipboard
 
-The popup stays inside the editor and shows at most 20 lines of the old text; longer changes scroll inside it. While
+![](docs/gutter_popup.png)
+
+The popup stays inside the editor and shows the old text, with the changed words highlighted. It shows at most 20 lines
+of it; longer changes scroll inside it. While
 you step through changes with **↑ / ↓**, the popup stays in place, so the buttons stay under the mouse, and the editor
 scrolls each change beside it.
 
@@ -210,15 +217,21 @@ A file can be marked as reviewed in three ways:
 
 - **Checkbox** — Check the file, or a folder to mark all files in it.
 - **Navigation** — Step through the file with **Next Change** / **Previous Change**. Once you have visited all its
-  changes and move on to another file, it is marked. Editing the file while stepping through it starts it over. On by
-  default, can be turned off under **Settings → Tools → Git Scope**. Only these actions count, not the arrows of the
-  gutter popup or the IDE's own change navigation.
+  changes and move on to another file, it is marked. A file without change markers, such as one with only line-ending
+  changes, counts as visited once navigation has opened it. Editing the file while stepping through it starts it over.
+  On by default, can be turned off under **Settings → Tools → Git Scope**. Only these actions count, not the arrows of
+  the gutter popup or the IDE's own change navigation.
 - **Diff** — Press **Mark as Reviewed and Go to Next File**, next to the difference arrows in the toolbar of the scope
-  diff, or `Ctrl+Shift+S` (`Cmd+Shift+S` on macOS) while the focus is in the diff. On a file that is already reviewed it
-  becomes **Move to Next File**, so you can keep pressing it through the files. In the NetBeans, Visual Studio and Qt
-  Creator keymaps, which use that shortcut for another action, assign your own under **Settings → Keymap**:
+  diff (opened from the Git Scope window or with **Show Diff**), or `Ctrl+Shift+S` (`Cmd+Shift+S` on macOS) while the
+  focus is in the diff. In the NetBeans, Visual Studio and Qt Creator keymaps, which use that shortcut for another
+  action, assign your own under **Settings → Keymap**:
 
 ![](docs/review_diff.png)
+
+On a file that is already reviewed, the button becomes **Move to Next File**, so you can keep pressing it through the
+files:
+
+![](docs/review_diff_next.png)
 
 A mark is about the content you reviewed: a file becomes unreviewed as soon as you edit it, and also when it changes
 outside the IDE or when the scope's version of it changes. Marks are saved per branch and scope, so they survive an IDE
@@ -301,11 +314,11 @@ Plugin settings are available under **Settings → Tools → Git Scope**:
 | **Use the Git Scope popup for IDE gutter markers** | When enabled, clicking an IDE change marker (changes since the last commit) opens the Git Scope popup instead of the IDE's, so **↑ / ↓** keep stepping through both kinds of change. The IDE's own popup, with features such as moving a change to another changelist, is then not available from the gutter. Off by default. |
 | **Fade Git Scope gutter markers** / **Opacity** | When enabled, Git Scope gutter markers are painted semi-transparent at the chosen opacity (20–80%, default 60%), in both merged and separate mode. Off by default. Marker colors themselves are set under **Settings → Editor → Color Scheme → Git Scope**. |
 | **Color files based on Git Scope**              | When enabled (default), file colors in the project tree and editor tabs reflect the active Git Scope status. Disable to use the IDE's default HEAD-based file coloring.                                                        |
-| **Show untracked files** / **Show deleted files** *(Git Scope Window)* | Initial state of the matching toggle button in the Git Scope window toolbar for a new scope, and for the HEAD tab of a newly opened project. Existing scopes keep their own toggle state. Off by default. |
-| **Review mode** / **Hide reviewed files** *(Git Scope Window)* | Initial state of the **Review Mode** and **Hide Reviewed Files** toggle buttons in the Git Scope window toolbar, like the row above. Off by default. |
+| **Display untracked files** / **Display deleted files** *(Git Scope Window)* | Initial state of the **Show Untracked Files** and **Show Deleted Files** toggle buttons in the Git Scope window toolbar for a new scope, and for the HEAD tab of a newly opened project. Existing scopes keep their own toggle state. Off by default. |
+| **Review mode** / **Hide reviewed files** *(Git Scope Window)* | Initial state of the **Review Mode** and **Hide Reviewed Files** toggle buttons in the Git Scope window toolbar, like the row above. **Hide reviewed files** can only be set together with **Review mode**. Off by default. |
 | **Navigation marks files as reviewed** *(Review)* | When enabled (default), **Next/Previous Change** marks a file as reviewed once it has stepped through all its changes and moves on to another file. Only applies in **Review Mode**. |
 | **Navigation skips reviewed files hidden from the tree** *(Review)* | When enabled (default), change navigation skips the files that **Hide Reviewed Files** removes from the list. |
-| **Clear All Reviewed Marks** *(Review)* | Clears the reviewed marks of all scopes in the current project. The number of marked files is shown next to the button. |
+| **Clear All Reviewed Marks** *(Review)* | Clears the reviewed marks of all scopes in the current project. The number of scopes and files with marks is shown next to the button. |
 
 ## Shortcuts (Added by this Plugin)
 
@@ -328,11 +341,11 @@ recommended workflow:
 
 ## More Useful Shortcuts
 
-| Shortcut                                  | Description                    |
-|-------------------------------------------|--------------------------------|
-| Ctrl+D (on any file in a changes browser) | Open diff window               |
-| F7                                        | step forward (in diff window)  |
-| Shift+F7                                  | step backward (in diff window) |
+| Shortcut                                  | Description                      |
+|-------------------------------------------|----------------------------------|
+| Ctrl+D (on any file in a changes browser) | Open the diff                    |
+| F7                                        | Next difference (in a diff)      |
+| Shift+F7                                  | Previous difference (in a diff)  |
 
 <!-- Plugin description end -->
 
