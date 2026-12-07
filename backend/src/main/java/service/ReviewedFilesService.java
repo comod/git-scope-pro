@@ -250,8 +250,8 @@ public final class ReviewedFilesService implements PersistentStateComponent<Revi
             String scope = scopeKey(model.getTargetBranchMap(), repo);
             data.scopes.remove(scope);
             unsaved.removeIf(key -> key.scope().equals(scope));
+            changed.removeIf(key -> key.scope().equals(scope));
         }
-        changed.clear();
     }
 
     public synchronized void clearAll() {
