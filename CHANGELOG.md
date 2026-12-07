@@ -29,6 +29,8 @@
       scroll inside it.
     - Previous/Next Change keeps the popup in place, so the buttons stay under the mouse, and scrolls the change
       beside it.
+- Copy in the Git Scope gutter popup now copies the old lines of the change, like the IDE's popup, instead of the
+  current ones, so it also works for deleted lines
 
 ## [2026.2.5]
 

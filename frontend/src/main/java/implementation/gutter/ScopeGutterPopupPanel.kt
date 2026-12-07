@@ -22,6 +22,7 @@ import com.intellij.openapi.editor.event.EditorMouseEvent
 import com.intellij.openapi.editor.event.EditorMouseListener
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.editor.markup.RangeHighlighter
 import com.intellij.openapi.progress.DumbProgressIndicator
 import com.intellij.openapi.project.Project
@@ -217,15 +218,15 @@ internal class ScopeGutterPopupPanel(
                 }
             })
 
-            // Copy action (a deleted range has no current lines to copy)
-            add(object : AnAction("Copy", "Copy change to clipboard", AllIcons.Actions.Copy) {
+            // Copy action (an inserted range has no base lines to copy)
+            add(object : AnAction("Copy", "Copy the base version of this change to the clipboard", AllIcons.Actions.Copy) {
                 override fun actionPerformed(event: AnActionEvent) {
                     popupRef?.cancel()
-                    copyRangeToClipboard(editor, current.range)
+                    copyBaseToClipboard(current)
                 }
 
                 override fun update(e: AnActionEvent) {
-                    e.presentation.isEnabled = current.range.type != Range.DELETED
+                    e.presentation.isEnabled = current.range.type != Range.INSERTED
                 }
 
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
@@ -631,14 +632,9 @@ internal class ScopeGutterPopupPanel(
         }
     }
 
-    private fun copyRangeToClipboard(editor: EditorEx, range: Range) {
-        val text = document.getText(
-            TextRange(
-                editor.logicalPositionToOffset(LogicalPosition(range.line1, 0)),
-                editor.logicalPositionToOffset(LogicalPosition(range.line2, 0))
-            )
-        )
-        val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
-        clipboard.setContents(StringSelection(text), null)
+    /** Copies the lines the change replaced or deleted, as they are in the version it is compared with. */
+    private fun copyBaseToClipboard(change: PopupChange) {
+        val text = change.base.getVcsContentForRange(change.range, includeContext = false)
+        CopyPasteManager.getInstance().setContents(StringSelection(text + "\n"))
     }
 }
