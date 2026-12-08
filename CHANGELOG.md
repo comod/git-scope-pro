@@ -15,6 +15,7 @@
 
 - Fixed the Git Scope gutter popup being drawn outside the editor when the change is near its edge or large
 - Fixed Copy in the Git Scope gutter popup copying the current lines instead of the old ones
+- Fixed file colors coming from the scope of another open project, such as a worktree inside the main checkout
 
 ## [2026.2.5]
 
