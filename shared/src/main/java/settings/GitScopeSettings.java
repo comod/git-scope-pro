@@ -42,6 +42,13 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
     public static final int MAX_GUTTER_MARKER_OPACITY = 80;
 
     /**
+     * If true, clicking one of the IDE's own change markers (changes since the last commit) opens the
+     * Git Scope gutter popup instead of the IDE's, so Previous/Next keeps stepping through both kinds
+     * of change. Default: false (the IDE's own popup)
+     */
+    public boolean scopePopupForIdeChanges = false;
+
+    /**
      * If true, editor tab colors reflect the active Git Scope diff (scope vs. base branch).
      * If false, the IDE's default tab coloring (diff from HEAD) is used.
      * Default: true (scope-based tab colors)
@@ -49,23 +56,37 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
     public boolean scopeFileColors = true;
 
     /**
-     * Initial value of the "Show Untracked Files" toggle (Git Scope window toolbar) for a
-     * project opened for the first time. Already-open projects keep their own toggle state;
-     * changing this has no effect on them.
+     * Initial value of the "Show Untracked Files" toggle (Git Scope window toolbar) for a new scope,
+     * and for the HEAD tab of a project opened for the first time. Existing scopes keep their own
+     * toggle state; changing this has no effect on them.
      * Default: false
      */
     public boolean showUntrackedFiles = false;
 
     /**
-     * Initial value of the "Show Deleted Files" toggle (Git Scope window toolbar) for a
-     * project opened for the first time. Already-open projects keep their own toggle state;
-     * changing this has no effect on them.
+     * Initial value of the "Show Deleted Files" toggle (Git Scope window toolbar), like
+     * {@link #showUntrackedFiles}.
      * Default: false
      */
     public boolean showDeletedFiles = false;
 
+    /**
+     * Initial value of the "Review Mode" toggle (Git Scope window toolbar), like
+     * {@link #showUntrackedFiles}. Default: false
+     */
+    public boolean reviewMode = false;
+
+    /**
+     * Initial value of the "Hide Reviewed Files" toggle (Git Scope window toolbar), like
+     * {@link #showUntrackedFiles}. Default: false
+     */
+    public boolean hideReviewedFiles = false;
+
     /** If true, change navigation skips the reviewed files that "Hide Reviewed Files" removes from the tree. */
     public boolean navigationSkipsHiddenFiles = true;
+
+    /** If true, stepping through all changes of a file in review mode and on to the next file marks it as reviewed. */
+    public boolean navigationMarksReviewed = true;
 
     public static GitScopeSettings getInstance() {
         return ApplicationManager.getApplication().getService(GitScopeSettings.class);
@@ -107,6 +128,14 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
         this.gutterMarkerOpacity = gutterMarkerOpacity;
     }
 
+    public boolean isScopePopupForIdeChanges() {
+        return scopePopupForIdeChanges;
+    }
+
+    public void setScopePopupForIdeChanges(boolean scopePopupForIdeChanges) {
+        this.scopePopupForIdeChanges = scopePopupForIdeChanges;
+    }
+
     public boolean isScopeFileColors() {
         return scopeFileColors;
     }
@@ -131,11 +160,35 @@ public class GitScopeSettings implements PersistentStateComponent<GitScopeSettin
         this.showDeletedFiles = showDeletedFiles;
     }
 
+    public boolean isReviewMode() {
+        return reviewMode;
+    }
+
+    public void setReviewMode(boolean reviewMode) {
+        this.reviewMode = reviewMode;
+    }
+
+    public boolean isHideReviewedFiles() {
+        return hideReviewedFiles;
+    }
+
+    public void setHideReviewedFiles(boolean hideReviewedFiles) {
+        this.hideReviewedFiles = hideReviewedFiles;
+    }
+
     public boolean isNavigationSkipsHiddenFiles() {
         return navigationSkipsHiddenFiles;
     }
 
     public void setNavigationSkipsHiddenFiles(boolean navigationSkipsHiddenFiles) {
         this.navigationSkipsHiddenFiles = navigationSkipsHiddenFiles;
+    }
+
+    public boolean isNavigationMarksReviewed() {
+        return navigationMarksReviewed;
+    }
+
+    public void setNavigationMarksReviewed(boolean navigationMarksReviewed) {
+        this.navigationMarksReviewed = navigationMarksReviewed;
     }
 }

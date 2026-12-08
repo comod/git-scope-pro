@@ -12,6 +12,14 @@ repositories {
     }
 }
 
+/*
+ * Without forms there is nothing to compile, and the @NotNull checks that code instrumentation adds
+ * run through Ant, which Gradle deprecates (Task.getAnt) and removes in Gradle 10.
+ */
+intellijPlatform {
+    instrumentCode = false
+}
+
 dependencies {
     intellijPlatform {
         // Snapshot builds have no installer, so they come from the Maven snapshot repository.
@@ -26,4 +34,5 @@ dependencies {
     }
 
     implementation(project(":shared"))
+    testImplementation("junit:junit:4.13.2")
 }

@@ -81,6 +81,7 @@ class FrontendGutterSubscriptions(
                 GitScopeSettings.getInstance().isSeparateGutterRendering = dto.separateGutterRendering
                 GitScopeSettings.getInstance().isFadeGutterMarkers = dto.fadeGutterMarkers
                 GitScopeSettings.getInstance().gutterMarkerOpacity = dto.gutterMarkerOpacity
+                GitScopeSettings.getInstance().isScopePopupForIdeChanges = dto.scopePopupForIdeChanges
 
                 /* Contents are omitted when unchanged since the backend's last message for this
                    file; the previously published data then carries them. */

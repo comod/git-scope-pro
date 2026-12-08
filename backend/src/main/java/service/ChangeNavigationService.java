@@ -1,5 +1,6 @@
 package service;
 
+import com.intellij.diff.DiffDialogHints;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.diagnostic.Logger;
@@ -15,6 +16,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import implementation.gutter.Range;
 import implementation.gutter.RangesBuilder;
 import model.MyModel;
+import model.ScopeToggles;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import rpc.ChangeNavDirection;
@@ -22,6 +24,8 @@ import settings.GitScopeSettings;
 import system.Defs;
 import utils.FileOpener;
 import utils.FileTreeOrder;
+import utils.ScopeDiffChain;
+import utils.ScopeDiffFile;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,22 +60,25 @@ public final class ChangeNavigationService {
 
     /**
      * Cache of the diff editor-tab file per changed-file path. Reusing the same
-     * ChainDiffVirtualFile instance means DiffEditorTabFilesManager focuses the already-open diff
+     * diff file instance means DiffEditorTabFilesManager focuses the already-open diff
      * tab instead of opening a duplicate. Each entry is tagged with the scope base revision it was
      * built from, so switching scope/target rebuilds the diff instead of focusing a stale one.
      */
     private final Map<String, CachedDiff> openDiffFiles = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private record CachedDiff(com.intellij.diff.editor.ChainDiffVirtualFile file, String signature) {
+    private final ReviewProgress reviewProgress = new ReviewProgress();
+
+    private record CachedDiff(VirtualFile file, String signature) {
     }
 
     public ChangeNavigationService(Project project) {
         this.project = project;
     }
 
-    /** Continues navigation from this file, which the tree opened. */
-    public void setLastNavigatedFile(String path) {
-        lastNavigatedFile = path;
+    /** Continues navigation from this file, which the tree opened, unless navigation never visits it. */
+    public void setLastNavigatedFile(@NotNull VirtualFile file) {
+        if (!isNavigable(file)) return;
+        lastNavigatedFile = file.getPath();
         lastNavigatedLine = -1;
     }
 
@@ -103,7 +110,7 @@ public final class ChangeNavigationService {
         Map<String, Change> scope = scopeChanges, local = localChanges;
         Predicate<String> hidden = path -> reviewed.hidesReviewed()
                 && reviewed.isReviewed(model, scope.getOrDefault(path, local.get(path)));
-        List<String> all = orderedFiles(scopeChanges, localChanges, hidden);
+        List<String> all = orderedFiles(scopeChanges, localChanges);
         List<String> files = new ArrayList<>(all);
         if (GitScopeSettings.getInstance().isNavigationSkipsHiddenFiles()) files.removeIf(hidden);
         if (files.isEmpty()) {
@@ -165,7 +172,11 @@ public final class ChangeNavigationService {
 
         String scopeName = scopeDisplayName(viewService);
         final String path = targetPath;
-        final String signature = changeSignature(change);
+        ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
+        ReviewTarget reviewTarget = reviewed.target(viewService.getCurrent().getTargetBranchMap(), change);
+        ScopeToggles toggles = viewService.currentToggles();
+        // The scope is part of it: the diff marks the file as reviewed in the scope it was opened from.
+        final String signature = changeSignature(change) + (reviewTarget == null ? "" : "|" + reviewTarget.scope());
         ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;
 
@@ -188,13 +199,14 @@ public final class ChangeNavigationService {
             }
             openDiffFiles.remove(path);
 
-            var producer = utils.ScopeDiff.buildProducer(project, change, scopeName);
+            var producer = utils.ScopeDiff.buildProducer(project, change, scopeName, reviewTarget);
             if (producer == null) return;
-            var chain = com.intellij.diff.chains.SimpleDiffRequestChain.fromProducer(producer);
-            String title = new java.io.File(path).getName();
-            var diffFile = new com.intellij.diff.editor.ChainDiffVirtualFile(chain, title);
-            openDiffFiles.put(path, new CachedDiff(diffFile, signature));
-            diffManager.showDiffFile(diffFile, true);
+            // The same diff as the tree's, with a single file.
+            var chain = new ScopeDiffChain(List.of(new ScopeDiffChain.Entry(producer, reviewTarget)), 0,
+                    reviewed.hiddenFiles(toggles));
+            reviewed.addDiff(chain, toggles);
+            VirtualFile diffFile = ScopeDiffFile.show(project, chain, DiffDialogHints.DEFAULT);
+            if (diffFile != null) openDiffFiles.put(path, new CachedDiff(diffFile, signature));
             highlightTreeFor(path);
         });
     }
@@ -247,13 +259,18 @@ public final class ChangeNavigationService {
             List<Integer> lines = changeStartLines(currentFilePath, scopeChanges.get(currentFilePath),
                     localChanges.get(currentFilePath));
             Integer target = forward ? firstLineAfter(lines, caretLine) : firstLineBefore(lines, caretLine);
+            Change reviewChange = reviewChange(scopeChanges, localChanges, currentFilePath);
+            recordStep(currentFilePath, reviewChange, caretLine);
             if (target != null) {
-                open(currentFilePath, target);
+                open(currentFilePath, target, reviewChange);
                 return;
             }
+            ReviewTarget finished = steppedThrough(currentFilePath, reviewChange, lines);
             // Past the last/first change of this file -> move to the adjacent file.
             int nextIdx = wrapIndex(fileIdx + (forward ? 1 : -1), files.size());
             openFileAtEdge(files, scopeChanges, localChanges, nextIdx, forward);
+            // Move first: hiding the marked file rebuilds the tree.
+            if (finished != null) markReviewed(finished);
             return;
         }
 
@@ -292,10 +309,20 @@ public final class ChangeNavigationService {
         if (!lines.isEmpty()) {
             line = firstChange ? lines.get(0) : lines.get(lines.size() - 1);
         }
-        open(path, line);
+        open(path, line, reviewChange(scopeChanges, localChanges, path));
     }
 
-    private void open(String path, int line) {
+    /**
+     * The change of the file that a reviewed mark is about: the scope change, or for a file changed only in
+     * the working tree the local change, as the checkboxes of the tree use.
+     */
+    private static @Nullable Change reviewChange(Map<String, Change> scopeChanges, Map<String, Change> localChanges,
+                                                 String path) {
+        Change scopeChange = scopeChanges.get(path);
+        return scopeChange != null ? scopeChange : localChanges.get(path);
+    }
+
+    private void open(String path, int line, @Nullable Change reviewChange) {
         VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
         if (file == null) {
             LOG.debug("ChangeNavigation: could not resolve file " + path);
@@ -307,6 +334,7 @@ public final class ChangeNavigationService {
         }
         lastNavigatedFile = path;
         lastNavigatedLine = line;
+        recordStep(path, reviewChange, line);
 
         /*
          * Stepping through changes from the tool window should leave the focus there. Asking for the
@@ -339,6 +367,67 @@ public final class ChangeNavigationService {
         ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;
             toolWindowService.selectFile(file);
+        });
+    }
+
+    // --- Marking files as reviewed ---
+
+    /** Where stepping through the file can set a reviewed mark; null when it should not. */
+    private @Nullable ReviewTarget steppingTarget(@Nullable Change reviewChange) {
+        if (reviewChange == null || !GitScopeSettings.getInstance().isNavigationMarksReviewed()
+                || !project.getService(ViewService.class).currentToggles().isReviewMode()) return null;
+        MyModel model = project.getService(ViewService.class).getCurrent();
+        return project.getService(ReviewedFilesService.class).target(model.getTargetBranchMap(), reviewChange);
+    }
+
+    private void recordStep(String path, @Nullable Change reviewChange, int line) {
+        ReviewTarget target = steppingTarget(reviewChange);
+        if (target != null) reviewProgress.step(target, contentHash(path), line);
+    }
+
+    /** The target to mark when navigation stepped to all changes of the file; null otherwise. */
+    private @Nullable ReviewTarget steppedThrough(String path, @Nullable Change reviewChange, List<Integer> lines) {
+        ReviewTarget target = steppingTarget(reviewChange);
+        if (target == null) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("ChangeNavigation: no review mark for " + displayPath(path) + " (change=" + (reviewChange != null)
+                        + ", setting=" + GitScopeSettings.getInstance().isNavigationMarksReviewed()
+                        + ", reviewMode=" + project.getService(ViewService.class).currentToggles().isReviewMode() + ")");
+            }
+            return null;
+        }
+        /* A file without markers, such as a moved file or one with only line-ending changes, is one change:
+         * navigation opens it at its first line. */
+        List<Integer> changes = lines.isEmpty() ? List.of(0) : lines;
+        long hash = contentHash(path);
+        boolean finished = reviewProgress.finish(target, hash, changes);
+        if (!finished && LOG.isDebugEnabled()) {
+            LOG.debug("ChangeNavigation: " + displayPath(path) + " not stepped through: changes at " + changes
+                    + ", " + reviewProgress.describe(target, hash));
+        }
+        return finished ? target : null;
+    }
+
+    private void markReviewed(ReviewTarget target) {
+        ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
+        if (reviewed.isReviewed(target)) return;
+        LOG.debug("ChangeNavigation: stepped through " + target.path() + ", marked as reviewed");
+        reviewed.setReviewed(List.of(target), true);
+        ApplicationManager.getApplication().invokeLater(reviewed::refreshTree, project.getDisposed());
+    }
+
+    /**
+     * Changes when the text of the file changes, saved or not. Not the modification stamp: in split mode
+     * the backend document can get a new one without an edit, when it is synced with the frontend editor.
+     */
+    private static long contentHash(String path) {
+        return ApplicationManager.getApplication().runReadAction((Computable<Long>) () -> {
+            VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
+            if (file == null) return -1L;
+            Document document = FileDocumentManager.getInstance().getDocument(file);
+            if (document == null) return file.getModificationStamp();
+            CharSequence text = document.getImmutableCharSequence();
+            return ((long) text.length() << 32) ^ (StringUtil.stringHashCode(text) & 0xFFFFFFFFL);
         });
     }
 
@@ -425,8 +514,7 @@ public final class ChangeNavigationService {
      *
      * <p>Entries that cannot be opened are left out — see {@link #navigable}.
      */
-    private List<String> orderedFiles(Map<String, Change> scopeChanges, Map<String, Change> localChanges,
-                                      Predicate<String> hidden) {
+    private List<String> orderedFiles(Map<String, Change> scopeChanges, Map<String, Change> localChanges) {
         java.util.TreeSet<String> changedFiles = new java.util.TreeSet<>(FileTreeOrder.INSTANCE);
         changedFiles.addAll(scopeChanges.keySet());
         changedFiles.addAll(localChanges.keySet());
@@ -441,12 +529,8 @@ public final class ChangeNavigationService {
         }
 
         java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
-        java.util.TreeSet<String> hiddenFiles = new java.util.TreeSet<>(changedFiles);
-        hiddenFiles.removeIf(hidden.negate());
         for (String path : displayed) {
-            if (!changedFiles.contains(path)) continue;
-            ordered.addAll(hiddenFiles.headSet(path));
-            ordered.add(path);
+            if (changedFiles.contains(path)) ordered.add(path);
         }
         ordered.addAll(changedFiles);
         return navigable(ordered);
@@ -474,11 +558,15 @@ public final class ChangeNavigationService {
         List<String> result = new ArrayList<>(paths.size());
         for (String path : paths) {
             VirtualFile file = LocalFileSystem.getInstance().findFileByPath(path);
-            if (file != null && file.isValid() && !file.isDirectory() && !isBinary(file)) {
+            if (file != null && isNavigable(file)) {
                 result.add(path);
             }
         }
         return result;
+    }
+
+    private static boolean isNavigable(@NotNull VirtualFile file) {
+        return file.isValid() && !file.isDirectory() && !isBinary(file);
     }
 
     /** File type resolution touches the VFS, so never let a failure here abort navigation. */

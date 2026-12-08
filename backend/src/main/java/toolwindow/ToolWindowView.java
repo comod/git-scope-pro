@@ -80,7 +80,7 @@ public class ToolWindowView implements Disposable {
     private JPanel getChangesPanel() {
         JPanel panel = new JPanel(new BorderLayout());
 
-        vcsTree = new VcsTree(this.project);
+        vcsTree = new VcsTree(this.project, myModel);
         vcsTree.setLayout(new BorderLayout());
 
         panel.add(vcsTree);

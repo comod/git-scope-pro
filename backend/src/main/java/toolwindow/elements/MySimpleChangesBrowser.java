@@ -1,7 +1,6 @@
 package toolwindow.elements;
 
 import com.intellij.diff.DiffDialogHints;
-import com.intellij.diff.DiffManager;
 import com.intellij.openapi.ListSelection;
 import com.intellij.openapi.actionSystem.ActionGroup;
 import com.intellij.openapi.actionSystem.ActionManager;
@@ -10,6 +9,7 @@ import com.intellij.openapi.actionSystem.Separator;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.fileTypes.INativeFileType;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.VcsException;
 import com.intellij.openapi.vcs.history.VcsRevisionNumber;
@@ -18,13 +18,16 @@ import com.intellij.openapi.vcs.changes.ContentRevision;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.CurrentContentRevision;
 import model.MyModel;
+import service.ReviewTarget;
 import service.ReviewedFilesService;
 import service.ViewService;
-import state.State;
 import com.intellij.openapi.vcs.changes.actions.diff.ChangeDiffRequestProducer;
 import com.intellij.openapi.vcs.changes.ui.ChangeDiffRequestChain;
+import com.intellij.openapi.vcs.changes.ui.ChangesBrowserNode;
+import com.intellij.openapi.vcs.changes.ui.ChangesGroupingPolicyFactory;
 import com.intellij.openapi.vcs.changes.ui.ChangesTree;
 import com.intellij.openapi.vcs.changes.ui.SimpleAsyncChangesBrowser;
+import com.intellij.openapi.vcs.changes.ui.TreeModelBuilder;
 import com.intellij.openapi.vcs.changes.ui.VcsTreeModelData;
 import com.intellij.util.containers.ContainerUtil;
 import com.intellij.util.ui.tree.TreeUtil;
@@ -35,15 +38,21 @@ import system.Defs;
 import toolwindow.VcsTreeActions;
 
 import javax.swing.*;
+import javax.swing.tree.TreePath;
+import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
 import java.util.*;
+import java.util.List;
 import java.util.concurrent.*;
+import java.util.function.Supplier;
 
 public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private static final com.intellij.openapi.diagnostic.Logger LOG = Defs.getLogger(MySimpleChangesBrowser.class);
     private final Project myProject;
+    /** The tab this browser shows, which need not be the selected one. */
+    private final MyModel myModel;
 
     // Instance-level actions to avoid static references that prevent plugin unloading
     // Use lazy initialization since super() constructor may call createToolbarActions() before field initialization
@@ -51,6 +60,9 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private AnAction groupByAction;
     private AnAction showUntrackedFilesAction;
     private AnAction showDeletedFilesAction;
+    private AnAction reviewModeAction;
+    private AnAction hideReviewedFilesAction;
+    private AnAction clearReviewedMarksAction;
     private AnAction showInProjectAction;
     private AnAction rollbackAction;
     private AnAction createPatchAction;
@@ -58,16 +70,23 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private Collection<? extends Change> allChanges = List.of();
     private List<Change> shownChanges = List.of();
     private Set<Object> lastIncluded = Set.of();
+    private int hiddenCount;
+    /** Created by the super constructor, through createCenterPanel(). */
+    private HiddenFilesBadge hiddenFilesBadge;
+    private final String noDifferencesText = getViewer().getEmptyText().getText();
     private List<Object> expandedBeforeHide;
     private final int checkboxWidth = new JCheckBox().getPreferredSize().width;
 
     private void initializeActions() {
         if (selectOpenedFileAction == null) {
             selectOpenedFileAction = new VcsTreeActions.SelectOpenedFileAction();
-            groupByAction = new VcsTreeActions.ViewOptionsGroup(
+            groupByAction = new VcsTreeActions.RightAlignedGroup(
                     (ActionGroup) ActionManager.getInstance().getAction(ChangesTree.GROUP_BY_ACTION_GROUP));
             showUntrackedFilesAction = new VcsTreeActions.ShowUntrackedFilesAction();
             showDeletedFilesAction = new VcsTreeActions.ShowDeletedFilesAction();
+            reviewModeAction = new VcsTreeActions.ReviewModeAction();
+            hideReviewedFilesAction = new VcsTreeActions.HideReviewedFilesAction();
+            clearReviewedMarksAction = new VcsTreeActions.ClearReviewedMarksAction();
             showInProjectAction = new VcsTreeActions.ShowInProjectAction();
             rollbackAction = new VcsTreeActions.RollbackAction();
             createPatchAction = new VcsTreeActions.CreatePatchAction();
@@ -80,9 +99,11 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
      * This MUST be called from the EDT, but only AFTER all slow operations
      * have been completed in background threads.
      */
-    private MySimpleChangesBrowser(@NotNull Project project, @NotNull Collection<? extends Change> preparedChanges) {
+    private MySimpleChangesBrowser(@NotNull Project project, @NotNull MyModel model,
+                                   @NotNull Collection<? extends Change> preparedChanges) {
         super(project, false, true);
         this.myProject = project;
+        this.myModel = model;
         setChangesToDisplay(preparedChanges);
         setInclusionChangedListener(this::onReviewedChanged);
 
@@ -96,35 +117,96 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         display(changes, false);
     }
 
-    /** A review refresh keeps the tree state and does not rebuild an identical tree. */
+    /** A review refresh keeps the tree state and only sets the checkboxes of an identical tree. */
     private void display(Collection<? extends Change> changes, boolean refresh) {
         allChanges = changes;
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
-        MyModel model = myProject.getService(ViewService.class).getCurrent();
-        boolean reviewMode = myProject.getService(State.class).getReviewModeEnabled();
+        boolean reviewMode = myModel.getToggles().isReviewMode();
+        boolean hide = myModel.getToggles().hidesReviewed();
         List<Change> shown = new ArrayList<>();
         Set<Object> included = new HashSet<>();
         for (Change change : changes) {
-            boolean isReviewed = reviewMode && reviewed.isReviewed(model, change);
-            if (isReviewed && reviewed.hidesReviewed()) continue;
+            boolean isReviewed = reviewMode && reviewed.isReviewed(myModel, change);
+            if (isReviewed && hide) continue;
             shown.add(change);
             if (isReviewed) included.add(change);
         }
-        if (refresh && reviewMode == getViewer().isShowCheckboxes() && shown.equals(shownChanges)
-                && included.equals(lastIncluded)) return;
-        shownChanges = shown;
-        /* Check the files after the rebuild: a tree reset with checked files collapses the other folders
-         * and selects a checked file. lastIncluded follows each step, so the listener writes no mark. */
-        getViewer().setIncludedChanges(lastIncluded = Set.of());
-        getViewer().setShowCheckboxes(reviewMode);
-        super.setChangesToDisplay(shown, refresh ? ChangesTree.KEEP_NON_EMPTY : getViewer().getTreeStateStrategy());
-        getViewer().invokeAfterRefresh(() -> getViewer().setIncludedChanges(lastIncluded = included));
+        hiddenCount = changes.size() - shown.size();
+        getViewer().setEmptyText(hiddenCount > 0 ? getHiddenFilesText() : noDifferencesText);
+        // With no file left the empty text says it.
+        hiddenFilesBadge.setText(getHiddenFilesText());
+        hiddenFilesBadge.setVisible(hiddenCount > 0 && !shown.isEmpty());
+        getToolbar().updateActionsAsync();
+        reviewed.refreshDiffs();
+        boolean sameTree = refresh && reviewMode == getViewer().isShowCheckboxes() && shown.equals(shownChanges)
+                && baseRevisions(shown).equals(baseRevisions(shownChanges));
+        if (sameTree && included.equals(lastIncluded)) return;
+        if (!sameTree) {
+            shownChanges = shown;
+            /* A tree reset with checked files collapses the other folders and selects a checked file. A refresh
+             * resets only an empty tree, so it keeps the checkboxes, which would flicker otherwise. */
+            if (!refresh) getViewer().setIncludedChanges(lastIncluded = Set.of());
+            getViewer().setShowCheckboxes(reviewMode);
+            super.setChangesToDisplay(shown, refresh ? ChangesTree.KEEP_NON_EMPTY : getViewer().getTreeStateStrategy());
+        }
+        /* Read the marks again: the user can toggle checkboxes during the rebuild. lastIncluded follows
+         * each step, so the listener writes no mark. */
+        getViewer().invokeAfterRefresh(() -> getViewer().setIncludedChanges(lastIncluded = reviewedChanges()));
+    }
+
+    private Set<Object> reviewedChanges() {
+        if (!myModel.getToggles().isReviewMode()) return Set.of();
+        ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
+        return new HashSet<>(ContainerUtil.filter(shownChanges, change -> reviewed.isReviewed(myModel, change)));
+    }
+
+    /** Equal changes only have the same paths; their bases can differ. */
+    private static List<VcsRevisionNumber> baseRevisions(List<Change> changes) {
+        return ContainerUtil.map(changes, c -> c.getBeforeRevision() == null ? VcsRevisionNumber.NULL
+                : c.getBeforeRevision().getRevisionNumber());
+    }
+
+    /** Shows the number of hidden files over the tree, so it takes no room in the toolbar. */
+    @Override
+    protected @NotNull JComponent createCenterPanel() {
+        hiddenFilesBadge = new HiddenFilesBadge();
+        return HiddenFilesBadge.overlay(super.createCenterPanel(), getViewerScrollPane(), hiddenFilesBadge);
+    }
+
+    /** The number of reviewed files kept out of the tree, for example "3 hidden files". */
+    public @NotNull String getHiddenFilesText() {
+        return hiddenCount + " " + StringUtil.pluralize("hidden file", hiddenCount);
+    }
+
+    /**
+     * Supplies the changes in the order the tree shows them, hidden ones at the place they have when shown.
+     * The displayed tree lacks those, so then the full tree is built off screen with the same grouping. Call
+     * this on the EDT and the supplier on a background thread.
+     */
+    Supplier<List<Change>> displayOrder() {
+        if (hiddenCount == 0) {
+            // A pre-order DFS of the tree model, i.e. exactly the displayed order.
+            List<Change> shown = VcsTreeModelData.all(getViewer()).userObjects(Change.class);
+            return () -> shown;
+        }
+        ChangesGroupingPolicyFactory grouping = getGrouping();
+        List<Change> changes = new ArrayList<>(allChanges);
+        return () -> {
+            Object root = TreeModelBuilder.buildFromChanges(myProject, grouping, changes, null).getRoot();
+            return ((ChangesBrowserNode<?>) root).getAllObjectsUnder(Change.class);
+        };
+    }
+
+    /** Takes over changes with the same paths, whose base can have moved, and redisplays the files. */
+    void refreshReviewed(Collection<? extends Change> changes) {
+        allChanges = changes;
+        refreshReviewed();
     }
 
     /** Redisplays the files after marks or review toggles changed. */
     public void refreshReviewed() {
-        if (!getViewer().isShowCheckboxes() && !myProject.getService(State.class).getReviewModeEnabled()) return;
-        boolean hide = myProject.getService(ReviewedFilesService.class).hidesReviewed();
+        if (!getViewer().isShowCheckboxes() && !myModel.getToggles().isReviewMode()) return;
+        boolean hide = myModel.getToggles().hidesReviewed();
         List<Object> expanded = expandedBeforeHide;
         // Hide turns on: keep the expanded folders. Hide turns off: expand again those the hidden tree dropped.
         if (!hide) expandedBeforeHide = null;
@@ -141,13 +223,22 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
 
     private void onReviewedChanged() {
         ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
-        MyModel model = myProject.getService(ViewService.class).getCurrent();
         Set<Object> checked = new HashSet<>(getViewer().getIncludedSet());
         // Write only the checkboxes the user changed: the others can show older marks than the stored ones.
         List<Change> toggled = ContainerUtil.filter(shownChanges, c -> checked.contains(c) != lastIncluded.contains(c));
-        toggled.forEach(c -> reviewed.setReviewed(model, c, checked.contains(c)));
+        List<ReviewTarget> marked = new ArrayList<>();
+        List<ReviewTarget> unmarked = new ArrayList<>();
+        boolean failed = false;
+        for (Change change : toggled) {
+            ReviewTarget target = reviewed.target(myModel.getTargetBranchMap(), change);
+            if (target == null) failed = true;
+            else (checked.contains(change) ? marked : unmarked).add(target);
+        }
         lastIncluded = checked;
-        if (!toggled.isEmpty() && reviewed.hidesReviewed()) refreshReviewed();
+        reviewed.setReviewed(marked, true);
+        reviewed.setReviewed(unmarked, false);
+        // A checkbox without a stored mark goes back to its stored state.
+        if (failed || !toggled.isEmpty() && myModel.getToggles().hidesReviewed()) refreshReviewed();
     }
 
     @Override
@@ -160,6 +251,8 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         actions.add(createPatchAction);
         actions.add(copyAsPatchAction);
         actions.add(rollbackAction);
+        actions.add(Separator.getInstance());
+        actions.add(clearReviewedMarksAction);
         return actions;
     }
 
@@ -175,6 +268,8 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
         actions.add(groupByAction);
         actions.add(showDeletedFilesAction);
         actions.add(showUntrackedFilesAction);
+        actions.add(reviewModeAction);
+        actions.add(hideReviewedFilesAction);
         return actions;
     }
 
@@ -189,6 +284,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     private void addSingleClickPreviewSupport() {
         // Get the changes viewer component (usually a JTree or JList)
         JComponent viewerComponent = getViewer();
+        ClickToDeselect clickToDeselect = ClickToDeselect.install(getViewer());
         viewerComponent.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -203,6 +299,9 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
                         return; // Let the default selection behavior handle it
                     }
 
+                    // Clicking the selected node again only unselects it.
+                    if (!isOnCheckbox(e) && clickToDeselect.deselect(e)) return;
+
                     /*
                      * Only open when the clicked node is an actual file/change leaf. Clicking a
                      * directory (or any grouping node) must not open a file: getSelectedChanges()
@@ -214,7 +313,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
                         VirtualFile file = clickedChange.getVirtualFile();
                         if (file != null && isPreviewTabEnabled(myProject)) {
                             openInPreviewTab(myProject, file);
-                            myProject.getService(service.ChangeNavigationService.class).setLastNavigatedFile(file.getPath());
+                            myProject.getService(service.ChangeNavigationService.class).setLastNavigatedFile(file);
                         }
                     }
                 }
@@ -226,13 +325,12 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
      * Returns the {@link Change} for the tree node directly under the click point, but only when
      * that node is a file/change leaf. Returns null for directory or grouping nodes (whose user
      * object is not a Change), so clicking a directory does not open a file. Also returns null for a
-     * click on a review checkbox, which only toggles it (same hit test as ChangesTree).
+     * click on a review checkbox, which only toggles it.
      */
     private @Nullable Change getClickedChange(MouseEvent e) {
         JTree tree = getViewer();
         javax.swing.tree.TreePath path = tree.getPathForLocation(e.getX(), e.getY());
-        if (path == null) return null;
-        if (getViewer().isShowCheckboxes() && e.getX() < tree.getPathBounds(path).x + checkboxWidth) return null;
+        if (path == null || isOnCheckbox(e)) return null;
         Object node = path.getLastPathComponent();
         if (node instanceof com.intellij.openapi.vcs.changes.ui.ChangesBrowserNode<?> cbn) {
             Object userObject = cbn.getUserObject();
@@ -241,6 +339,14 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
             }
         }
         return null;
+    }
+
+    /** Whether the click is on a review checkbox (same hit test as ChangesTree). */
+    private boolean isOnCheckbox(MouseEvent e) {
+        if (!getViewer().isShowCheckboxes()) return false;
+        TreePath path = TreeUtil.getPathForLocation(getViewer(), e.getX(), e.getY());
+        Rectangle bounds = path == null ? null : getViewer().getPathBounds(path);
+        return bounds != null && e.getX() < bounds.x + checkboxWidth;
     }
 
     /**
@@ -273,11 +379,12 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
      * before safely creating the component on the EDT.
      *
      * @param project The project
+     * @param model   The tab the browser shows
      * @param changes The changes to display
      * @return A CompletableFuture that will complete with the created browser component
      */
     public static CompletableFuture<MySimpleChangesBrowser> createAsync(@NotNull Project project,
-                                                                        @NotNull VcsTree vcsTree,
+                                                                        @NotNull MyModel model,
                                                                         @NotNull Collection<? extends Change> changes) {
         CompletableFuture<MySimpleChangesBrowser> future = new CompletableFuture<>();
         if (project.isDisposed()) {
@@ -292,7 +399,7 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
                     return;
                 }
                 // No pre-processing: SimpleAsyncChangesBrowser will handle async work internally
-                MySimpleChangesBrowser browser = new MySimpleChangesBrowser(project, changes);
+                MySimpleChangesBrowser browser = new MySimpleChangesBrowser(project, model, changes);
                 future.complete(browser);
             } catch (Throwable t) {
                 future.completeExceptionally(t);
@@ -327,43 +434,72 @@ public class MySimpleChangesBrowser extends SimpleAsyncChangesBrowser {
     @Override
     protected @Nullable ChangeDiffRequestChain.Producer getDiffRequestProducer(@NotNull Object userObject) {
         if (userObject instanceof Change change) {
+            ReviewTarget reviewTarget = reviewTarget(change);
             ChangeDiffRequestChain.Producer producer =
-                    utils.ScopeDiff.buildProducer(myProject, change, getScopeDisplayName());
+                    utils.ScopeDiff.buildProducer(myProject, change, getScopeDisplayName(), reviewTarget);
             if (producer != null) {
                 return producer;
             }
             // Deleted files have no working-tree file to compare: keep the platform diff, with our button.
             if (ChangeDiffRequestProducer.canCreate(myProject, change)) {
-                return ChangeDiffRequestProducer.create(myProject, change, utils.ScopeDiff.diffContext(change));
+                return ChangeDiffRequestProducer.create(myProject, change, utils.ScopeDiff.diffContext(reviewTarget));
             }
         }
         return super.getDiffRequestProducer(userObject);
     }
 
-    /**
-     * Opens the diff on a chain whose file list shrinks when a file is marked as viewed (see
-     * {@link utils.MarkViewedAndNextAction}); the platform chain is a fixed copy of the selection.
-     */
     @Override
     public void showDiff() {
         if (getShowDiffActionPreview() != null && getShowDiffActionPreview().performDiffAction()) return;
-        ListSelection<ChangeDiffRequestChain.Producer> producers =
-                VcsTreeModelData.getListSelectionOrAll(getViewer()).map(this::getDiffRequestProducer);
-        if (producers.isEmpty()) return;
-        ChangeDiffRequestChain chain = new utils.ScopeDiffChain(producers.getList(), producers.getSelectedIndex());
+        showScopeDiff();
+    }
+
+    private @Nullable ReviewTarget reviewTarget(Change change) {
+        return myProject.getService(ReviewedFilesService.class)
+                .target(myModel.getTargetBranchMap(), change);
+    }
+
+    /**
+     * Opens the diff on a chain that follows "Hide Reviewed Files" while it is open; the platform chain is
+     * a fixed copy of the selection. Without an explicit selection it has all files, also the hidden ones,
+     * which the diff shows when they are no longer hidden.
+     */
+    public void showScopeDiff() {
+        ListSelection<Object> selection = VcsTreeModelData.getListSelectionOrAll(getViewer());
+        if (selection.isEmpty()) return;
+        if (selection.isExplicitSelection() || hiddenCount == 0) {
+            showScopeDiff(selection);
+            return;
+        }
+        Object selected = selection.getList().get(Math.max(0, selection.getSelectedIndex()));
+        Supplier<List<Change>> order = displayOrder();
+        ApplicationManager.getApplication().executeOnPooledThread(() -> {
+            List<Change> all = order.get();
+            ApplicationManager.getApplication().invokeLater(() -> {
+                // Another scope was selected meanwhile.
+                if (myProject.getService(ViewService.class).getCurrent() != myModel) return;
+                showScopeDiff(ListSelection.createAt(new ArrayList<>(all), Math.max(0, all.indexOf(selected))));
+            }, myProject.getDisposed());
+        });
+    }
+
+    private void showScopeDiff(ListSelection<Object> selection) {
+        ListSelection<utils.ScopeDiffChain.Entry> entries = selection.map(object -> {
+            ChangeDiffRequestChain.Producer producer = getDiffRequestProducer(object);
+            return producer == null ? null : new utils.ScopeDiffChain.Entry(producer,
+                    object instanceof Change change ? reviewTarget(change) : null);
+        });
+        if (entries.isEmpty()) return;
+        ReviewedFilesService reviewed = myProject.getService(ReviewedFilesService.class);
+        utils.ScopeDiffChain chain = new utils.ScopeDiffChain(entries.getList(), entries.getSelectedIndex(),
+                reviewed.hiddenFiles(myModel.getToggles()));
+        reviewed.addDiff(chain, myModel.getToggles());
         updateDiffContext(chain);
-        DiffManager.getInstance().showDiff(myProject, chain, new DiffDialogHints(null, this));
+        utils.ScopeDiffFile.show(myProject, chain, new DiffDialogHints(null, this));
     }
 
     private String getScopeDisplayName() {
-        try {
-            ViewService vs = myProject.getService(ViewService.class);
-            if (vs != null) {
-                model.MyModel m = vs.getCurrent();
-                if (m != null) return m.getDisplayName();
-            }
-        } catch (Exception ignored) {}
-        return "";
+        return myModel.getDisplayName();
     }
 
     @Override

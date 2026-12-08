@@ -19,10 +19,11 @@ import git4idea.GitReference;
 import git4idea.GitRevisionNumber;
 import git4idea.actions.GitCompareWithRefAction;
 import git4idea.repo.GitRepository;
+import model.ScopeToggles;
 import model.TargetBranchMap;
 import org.jetbrains.annotations.NotNull;
 import service.GitService;
-import state.State;
+import service.ReviewedFilesService;
 import system.Defs;
 import utils.PlatformApiReflection;
 import utils.GitUtil;
@@ -90,11 +91,16 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
      * or cancelled by a newer one. Callers chain UI work on the callback, so dropping it — as a
      * cancelled {@code Task} used to — silently lost that work (e.g. the file-colors refresh
      * after a tab switch).
+     *
+     * @param toggles the toolbar toggles of the scope collected for, read when the collection is scheduled
      */
-    public void collectChangesWithCallback(TargetBranchMap targetBranchByRepo, Consumer<ChangesResult> callBack, boolean checkFs) {
+    public void collectChangesWithCallback(TargetBranchMap targetBranchByRepo, ScopeToggles toggles,
+                                           Consumer<ChangesResult> callBack, boolean checkFs) {
         // Capture the current project reference to ensure consistency
         final Project currentProject = this.project;
         final GitService currentGitService = this.git;
+        final boolean showUntracked = toggles.isShowUntrackedFiles();
+        final boolean showDeleted = toggles.isShowDeletedFiles();
         final long gen = collectionGeneration.incrementAndGet();
 
         /* Clear stale results at scheduling time, not inside run(): a task superseded before its
@@ -145,8 +151,10 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
                     try {
                         String branchToCompare = getBranchToCompare(targetBranchByRepo, repo, repositories.size());
 
-                        // Use repo path + target branch as cache key to ensure different branches don't share cache
-                        String cacheKey = repo.getRoot().getPath() + "|" + branchToCompare;
+                        /* Repo path, target branch and the toggles that change the result, so scopes with
+                         * another branch or other toggles don't share it. */
+                        String cacheKey = repo.getRoot().getPath() + "|" + branchToCompare
+                                + "|" + showUntracked + "|" + showDeleted;
 
                         RepoChangesResult repoResult;
 
@@ -157,7 +165,7 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
                             LOG.debug("Collection " + gen + ": cache hit for " + cacheKey);
                         } else {
                             // Fetch fresh changes
-                            repoResult = doCollectChanges(currentProject, repo, branchToCompare);
+                            repoResult = doCollectChanges(currentProject, repo, branchToCompare, showUntracked, showDeleted);
 
                             // Cache the complete result (but don't cache error states)
                             if (!(repoResult.mergedChanges() instanceof ErrorStateList)) {
@@ -218,6 +226,7 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
                                 + ", scope=" + _scopeChanges.size() + ", local=" + _localChanges.size()
                                 + ", failedRepos=" + errorRepos.size());
                     }
+                    currentProject.getService(ReviewedFilesService.class).verify(targetBranchByRepo, _changes);
                     result = new ChangesResult(_changes, _scopeChanges, _localChanges);
                 }
                 } finally {
@@ -310,9 +319,9 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
      * @param existingChanges Optional collection of existing changes to exclude duplicates (null to include all)
      * @return Filtered collection of changes
      */
-    private Collection<Change> filterLocalChanges(Collection<Change> localChanges, String repoPath, Collection<Change> existingChanges) {
+    private Collection<Change> filterLocalChanges(Collection<Change> localChanges, String repoPath,
+                                                  Collection<Change> existingChanges, boolean showDeletedFiles) {
         Collection<Change> filtered = new ArrayList<>();
-        boolean showDeletedFiles = Boolean.TRUE.equals(project.getService(State.class).getShowDeletedFiles());
 
         for (Change change : localChanges) {
             FilePath changePath = ChangesUtil.getFilePath(change);
@@ -366,19 +375,6 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
     }
 
     /**
-     * Collects local changes for HEAD (uncommitted changes) filtered by repository.
-     *
-     * @param localChanges All local changes from the project
-     * @param repo Repository to filter changes for
-     * @return Collection of local changes within this repository
-     */
-    private Collection<Change> collectHeadChanges(Collection<Change> localChanges, GitRepository repo) {
-        String repoPath = repo.getRoot().getPath();
-        // For HEAD, we only want local changes within this repository (no existing changes to exclude)
-        return filterLocalChanges(localChanges, repoPath, null);
-    }
-
-    /**
      * Result container for changes collection that separates scope, local, and merged changes.
      *
      * @param mergedChanges Scope changes + local changes (union)
@@ -387,7 +383,8 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
      */
     public record RepoChangesResult(Collection<Change> mergedChanges, Collection<Change> scopeChanges, Collection<Change> localChanges) {}
 
-    public RepoChangesResult doCollectChanges(Project project, GitRepository repo, String scopeRef) {
+    public RepoChangesResult doCollectChanges(Project project, GitRepository repo, String scopeRef,
+                                              boolean showUntracked, boolean showDeleted) {
         VirtualFile file = repo.getRoot();
         Collection<Change> scopeChanges;
         Collection<Change> mergedChanges;
@@ -402,14 +399,14 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
             /* Add unversioned (untracked) files if the setting is enabled. They join the changelist
              * entries *before* filtering so they get the same repository and staleness checks —
              * appending them afterwards let untracked paths bypass both. */
-            if (Boolean.TRUE.equals(project.getService(State.class).getShowUntrackedFiles())) {
+            if (showUntracked) {
                 for (FilePath unversionedPath : changeListManager.getUnversionedFilesPaths()) {
                     localChanges.add(new Change(null, new CurrentContentRevision(unversionedPath), FileStatus.UNKNOWN));
                 }
             }
 
             // Filter local changes for this repository
-            repoLocalChanges = filterLocalChanges(localChanges, repoPath, null);
+            repoLocalChanges = filterLocalChanges(localChanges, repoPath, null, showDeleted);
 
             // Special handling for HEAD - return local changes only, no scope changes
             if (scopeRef.equals(GitService.BRANCH_HEAD)) {
@@ -463,7 +460,7 @@ public class ChangesService extends GitCompareWithRefAction implements Disposabl
             mergedChanges = new ArrayList<>(scopeChanges);
 
             // Add local changes that aren't already in the scope changes (excluding duplicates)
-            Collection<Change> additionalLocalChanges = filterLocalChanges(repoLocalChanges, repoPath, scopeChanges);
+            Collection<Change> additionalLocalChanges = filterLocalChanges(repoLocalChanges, repoPath, scopeChanges, showDeleted);
             LOG.debug("ChangesService - Repository: " + repoPath + ", additionalLocalChanges count (after filtering): " + additionalLocalChanges.size());
             mergedChanges.addAll(additionalLocalChanges);
 

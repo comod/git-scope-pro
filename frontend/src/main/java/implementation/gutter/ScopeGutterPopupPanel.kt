@@ -9,21 +9,24 @@ import com.intellij.diff.util.TextDiffType
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.*
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.LogicalPosition
-import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.editor.colors.EditorColors
-import com.intellij.openapi.editor.colors.EditorFontType
 import com.intellij.openapi.editor.ex.EditorEx
+import com.intellij.openapi.editor.ex.util.EditorUtil
 import com.intellij.openapi.editor.event.EditorMouseEvent
 import com.intellij.openapi.editor.event.EditorMouseListener
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.editor.markup.RangeHighlighter
 import com.intellij.openapi.progress.DumbProgressIndicator
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.ui.popup.JBPopupListener
 import com.intellij.openapi.ui.popup.LightweightWindowEvent
@@ -34,6 +37,7 @@ import com.intellij.ui.ColorUtil
 import com.intellij.ui.EditorTextField
 import com.intellij.ui.Gray
 import com.intellij.ui.JBColor
+import com.intellij.ui.ScreenUtil
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
@@ -44,6 +48,7 @@ import java.awt.Dimension
 import java.awt.GradientPaint
 import java.awt.Graphics2D
 import java.awt.Point
+import java.awt.Rectangle
 import java.awt.datatransfer.StringSelection
 import java.awt.event.MouseEvent
 import javax.swing.BorderFactory
@@ -58,8 +63,7 @@ internal class ScopeGutterPopupPanel(
     private val project: Project,
     private val document: Document,
     private val file: VirtualFile,
-    private val diffViewer: ScopeDiffViewer,
-    private val allRangesProvider: () -> List<Range>
+    private val changesProvider: () -> List<PopupChange>
 ) {
     companion object {
         private val LOG: Logger = Defs.getLogger(ScopeGutterPopupPanel::class.java)
@@ -68,18 +72,35 @@ internal class ScopeGutterPopupPanel(
     private var activePopup: com.intellij.openapi.ui.popup.JBPopup? = null
     private var suppressCaretCancel = false
 
-    fun show(editor: EditorEx, range: Range, e: MouseEvent) {
+    /** Shows the popup for [range], one of the Git Scope changes or, if [local], one of the IDE's changes. */
+    fun show(editor: EditorEx, range: Range, local: Boolean, e: MouseEvent) {
         // Close any existing popup before opening a new one
         activePopup?.cancel()
 
-        // Sort ranges once
-        val sortedRanges = allRangesProvider().sortedBy { it.line1 }
-
-        // Use a holder to track current index that can be updated
-        var currentIndex = sortedRanges.indexOf(range)
+        // Previous/Next steps through both kinds of change in line order.
+        val changes = changesProvider()
+        var currentIndex = changes.indexOfFirst { it.isLocal == local && it.range.sameLines(range) }
+        if (currentIndex < 0) {
+            LOG.debug("Clicked change $range is not among the popup's changes")
+            return
+        }
 
         // Variable to hold the popup reference so actions can close it
-        var popupRef: com.intellij.openapi.ui.popup.JBPopup? = null
+        var popupRef: JBPopup? = null
+
+        /* The popup stays in the visible part of the editor and starts at the click. Once the user steps
+           to another change it stays where it is, so that its buttons stay under the mouse. */
+        val popupX = e.locationOnScreen.x
+        val maxWidth = allowedArea(editor).let { maxOf(it.x + it.width - popupX, it.width / 2) }
+        var current = changes[currentIndex]
+        var popupBounds: Rectangle? = null
+        var windowSize: Dimension? = null
+        var fixedLocation: Point? = null
+        val clickLine = run {
+            val point = Point(e.locationOnScreen)
+            SwingUtilities.convertPointFromScreen(point, editor.contentComponent)
+            editor.yToVisualLine(point.y)
+        }
 
         // Popup lifetime disposable — created early so editor highlights can be tied to it.
         val popupDisposable = Disposer.newDisposable("ScopeGutterPopup")
@@ -88,12 +109,12 @@ internal class ScopeGutterPopupPanel(
         var editorHighlightsDisposable = Disposer.newDisposable("ScopeEditorHighlights")
         Disposer.register(popupDisposable, editorHighlightsDisposable)
 
-        // Installs (or replaces) the editor highlights for [newRange].
-        fun updateEditorHighlights(newRange: Range) {
+        // Installs (or replaces) the editor highlights for [change].
+        fun updateEditorHighlights(change: PopupChange) {
             Disposer.dispose(editorHighlightsDisposable)
             editorHighlightsDisposable = Disposer.newDisposable("ScopeEditorHighlights")
             Disposer.register(popupDisposable, editorHighlightsDisposable)
-            installEditorHighlights(editor, newRange, editorHighlightsDisposable)
+            installEditorHighlights(editor, change, editorHighlightsDisposable)
         }
 
         // Create inline diff preview (like IDE VCS gutter popup)
@@ -103,26 +124,48 @@ internal class ScopeGutterPopupPanel(
         var diffPanelHolder: JPanel? = null
 
         // Function to update the diff panel
-        fun updateDiffPanel(newRange: Range) {
+        fun updateDiffPanel(change: PopupChange) {
             diffPanelHolder?.let { contentPanel.remove(it) }
-            val newDiffPanel = createInlineDiffPanel(editor, newRange)
+            val newDiffPanel = createInlineDiffPanel(editor, change, maxWidth)
             diffPanelHolder = newDiffPanel
             contentPanel.add(newDiffPanel, BorderLayout.CENTER)
             contentPanel.revalidate()
             contentPanel.repaint()
-            popupRef?.let { popup ->
-                popup.size = contentPanel.preferredSize
-            }
         }
 
-        // Moves the caret/scroll to [range] and refreshes the diff panel and highlights for it.
-        fun navigateToRange(range: Range) {
+        /* Sizes and places the popup inside the visible part of the editor. Its size is fixed once set, so
+           this runs again whenever the content changes, such as when the toolbar has its buttons. */
+        fun placePopup() {
+            val popup = popupRef ?: return
+            if (popup.isDisposed) return
+            val area = allowedArea(editor)
+            val preferred = contentPanel.preferredSize
+            val location = fixedLocation
+            val bounds = if (location == null) {
+                ScopeGutterPopupPlacement.place(area, preferred, popupAnchor(editor, current.range, popupX, clickLine))
+            } else {
+                // The toolbar and three lines of the diff.
+                val toolbarHeight = preferred.height - (diffPanelHolder?.preferredSize?.height ?: 0)
+                ScopeGutterPopupPlacement.placeAt(area, preferred, location, toolbarHeight + 3 * editor.lineHeight)
+            }
+            // The toolbar updates often; only set the bounds when they or the popup have changed.
+            if (bounds == popupBounds && popup.size == windowSize && popup.locationOnScreen == bounds.location) return
+            popupBounds = bounds
+            popup.setBounds(bounds)
+            windowSize = popup.size
+        }
+
+        // Shows [change] in the popup, which stays in place, and scrolls the editor so it is beside the popup.
+        fun navigateTo(change: PopupChange) {
+            fixedLocation = fixedLocation ?: popupBounds?.location
+            current = change
+            updateDiffPanel(change)
+            updateEditorHighlights(change)
+            placePopup()
             suppressCaretCancel = true
-            editor.caretModel.moveToLogicalPosition(LogicalPosition(range.line1, 0))
-            editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+            editor.caretModel.moveToLogicalPosition(LogicalPosition(change.range.line1, 0))
             suppressCaretCancel = false
-            updateDiffPanel(range)
-            updateEditorHighlights(range)
+            scrollBesidePopup(editor, change.range, popupBounds)
         }
 
         // Create toolbar with action buttons (IDE VCS gutter style)
@@ -132,7 +175,7 @@ internal class ScopeGutterPopupPanel(
                 override fun actionPerformed(event: AnActionEvent) {
                     if (currentIndex > 0) {
                         currentIndex--
-                        navigateToRange(sortedRanges[currentIndex])
+                        navigateTo(changes[currentIndex])
                     }
                 }
 
@@ -146,14 +189,14 @@ internal class ScopeGutterPopupPanel(
             // Next Change action
             add(object : AnAction("Next Change", "Go to next change", AllIcons.Actions.NextOccurence) {
                 override fun actionPerformed(event: AnActionEvent) {
-                    if (currentIndex >= 0 && currentIndex < sortedRanges.size - 1) {
+                    if (currentIndex < changes.size - 1) {
                         currentIndex++
-                        navigateToRange(sortedRanges[currentIndex])
+                        navigateTo(changes[currentIndex])
                     }
                 }
 
                 override fun update(e: AnActionEvent) {
-                    e.presentation.isEnabled = currentIndex >= 0 && currentIndex < sortedRanges.size - 1
+                    e.presentation.isEnabled = currentIndex < changes.size - 1
                 }
 
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
@@ -163,7 +206,7 @@ internal class ScopeGutterPopupPanel(
             add(object : AnAction("Rollback Lines", "Rollback changes to base version", AllIcons.Actions.Rollback) {
                 override fun actionPerformed(event: AnActionEvent) {
                     popupRef?.cancel()
-                    rollbackRange(editor, sortedRanges[currentIndex])
+                    rollbackRange(editor, current)
                 }
             })
 
@@ -171,37 +214,46 @@ internal class ScopeGutterPopupPanel(
             add(object : AnAction("Show Diff", "Show diff for this change", AllIcons.Actions.Diff) {
                 override fun actionPerformed(event: AnActionEvent) {
                     popupRef?.cancel()
-                    diffViewer.showDiffForRange(editor, sortedRanges[currentIndex])
+                    current.base.showDiffForRange(editor, current.range)
                 }
             })
 
-            // Copy action (only for non-deleted ranges)
-            if (range.type != Range.DELETED) {
-                add(object : AnAction("Copy", "Copy change to clipboard", AllIcons.Actions.Copy) {
-                    override fun actionPerformed(event: AnActionEvent) {
-                        popupRef?.cancel()
-                        copyRangeToClipboard(editor, sortedRanges[currentIndex])
-                    }
-                })
-            }
+            // Copy action (an inserted range has no base lines to copy)
+            add(object : AnAction("Copy", "Copy the base version of this change to the clipboard", AllIcons.Actions.Copy) {
+                override fun actionPerformed(event: AnActionEvent) {
+                    popupRef?.cancel()
+                    copyBaseToClipboard(current)
+                }
 
-            // Scope name label — shows the active diff base (e.g. "master", "HEAD~2")
-            val scopeName = try {
-                project.getService(service.GutterDataService::class.java)?.scopeDisplayName ?: ""
-            } catch (_: Exception) { "" }
-            if (scopeName.isNotEmpty()) {
-                addSeparator()
-                add(object : AnAction(), com.intellij.openapi.actionSystem.ex.CustomComponentAction {
-                    override fun createCustomComponent(presentation: Presentation, place: String): javax.swing.JComponent {
-                        val label = JBLabel(scopeName)
-                        label.foreground = UIUtil.getContextHelpForeground()
-                        label.border = JBUI.Borders.empty(0, 4, 0, 8)
-                        return label
-                    }
-                    override fun actionPerformed(e: AnActionEvent) {}
-                    override fun getActionUpdateThread() = ActionUpdateThread.EDT
-                })
-            }
+                override fun update(e: AnActionEvent) {
+                    e.presentation.isEnabled = current.range.type != Range.INSERTED
+                }
+
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
+            })
+
+            // What the change is compared with: the scope's diff base (e.g. "master", "HEAD~2"), or HEAD.
+            addSeparator()
+            add(object : AnAction(), com.intellij.openapi.actionSystem.ex.CustomComponentAction {
+                override fun createCustomComponent(presentation: Presentation, place: String): javax.swing.JComponent {
+                    val label = JBLabel(current.baseName)
+                    label.foreground = UIUtil.getContextHelpForeground()
+                    label.border = JBUI.Borders.empty(0, 4, 0, 8)
+                    return label
+                }
+
+                override fun updateCustomComponent(component: javax.swing.JComponent, presentation: Presentation) {
+                    (component as? JBLabel)?.text = presentation.text
+                }
+
+                override fun update(e: AnActionEvent) {
+                    e.presentation.text = current.baseName
+                    e.presentation.isVisible = current.baseName.isNotEmpty()
+                }
+
+                override fun actionPerformed(e: AnActionEvent) {}
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
+            })
         }
 
         // Create toolbar-style popup matching IDE VCS gutter popup
@@ -218,9 +270,9 @@ internal class ScopeGutterPopupPanel(
         // Add toolbar to the top of the content panel
         contentPanel.add(toolbarComponent, BorderLayout.NORTH)
 
-        // Initialize diff panel and editor highlights for the initial range
-        updateDiffPanel(range)
-        updateEditorHighlights(range)
+        // Initialize diff panel and editor highlights for the clicked change
+        updateDiffPanel(current)
+        updateEditorHighlights(current)
 
         /* Create lightweight popup with toolbar and inline diff.
            cancelOnClickOutside=false: the EditorMouseListener handles closing so the gutter
@@ -239,15 +291,19 @@ internal class ScopeGutterPopupPanel(
             .setBorderColor(popupBorderColor)
             .createPopup()
 
-        /* Show just below the last line of the clicked range so the changed text stays visible.
-           For DELETED ranges line2 == line1 (no current lines), so anchor below line1. */
-        val anchorLine = if (range.type == Range.DELETED) range.line1 else range.line2
-        val linePoint = editor.logicalPositionToXY(LogicalPosition(anchorLine, 0))
-        val screenPoint = Point(linePoint).also {
-            SwingUtilities.convertPointToScreen(it, editor.contentComponent)
-        }
-        val relativePoint = RelativePoint(Point(e.locationOnScreen.x, screenPoint.y))
-        popupRef.show(relativePoint)
+        /* Shown first, then sized and placed: showing fits the preferred size to the screen, which can
+           move the popup outside the editor. The toolbar can get its buttons later, which adds to the
+           preferred size; the popup does not grow by itself then, so it is placed again. */
+        val bounds = ScopeGutterPopupPlacement.place(
+            allowedArea(editor), contentPanel.preferredSize, popupAnchor(editor, current.range, popupX, clickLine))
+        popupRef.show(RelativePoint(bounds.location))
+        placePopup()
+        toolbar.addListener(object : ActionToolbarListener {
+            override fun actionsUpdated() {
+                // Called before the toolbar has its new buttons.
+                ApplicationManager.getApplication().invokeLater({ placePopup() }, ModalityState.any())
+            }
+        }, popupDisposable)
 
         /* Track the active popup and add a mouse listener so clicking any marker
            closes it first (allowing doAction to open a new one in a single click) */
@@ -285,14 +341,15 @@ internal class ScopeGutterPopupPanel(
     }
 
     /**
-     * Installs line-level and word-level highlights on the current editor text for [range],
+     * Installs line-level and word-level highlights on the current editor text for [change],
      * mirroring the behaviour of the IDE's own VCS gutter popup
      * (LineStatusMarkerPopupPanel.installMasterEditorWordHighlighters).
      *
      * All highlighters are automatically removed when [disposable] is disposed (i.e. when
      * the popup closes or the user navigates to a different range).
      */
-    private fun installEditorHighlights(editor: EditorEx, range: Range, disposable: Disposable) {
+    private fun installEditorHighlights(editor: EditorEx, change: PopupChange, disposable: Disposable) {
+        val range = change.range
         // DELETED ranges have no current lines — nothing to highlight in the editor.
         if (range.type == Range.DELETED) return
 
@@ -318,7 +375,7 @@ internal class ScopeGutterPopupPanel(
         // Word-level inline highlights — only meaningful for MODIFIED ranges.
         if (range.type == Range.MODIFIED) {
             try {
-                val vcsContent       = diffViewer.getVcsContentForRange(range, includeContext = false)
+                val vcsContent       = change.base.getVcsContentForRange(range, includeContext = false)
                 val currentTextRange = DiffUtil.getLinesRange(editor.document, startLine, endLine)
                 val currentContent   = editor.document.getText(currentTextRange)
 
@@ -350,7 +407,51 @@ internal class ScopeGutterPopupPanel(
         Disposer.register(disposable) { highlighters.forEach { it.dispose() } }
     }
 
-    private fun createInlineDiffPanel(editor: EditorEx, range: Range): JPanel {
+    /** The visible part of the editor, gutter included, on screen and with a small margin. */
+    private fun allowedArea(editor: EditorEx): Rectangle {
+        val pane = editor.scrollPane
+        val visible = pane.visibleRect
+        val location = Point(visible.location)
+        SwingUtilities.convertPointToScreen(location, pane)
+        val area = Rectangle(location, visible.size).intersection(ScreenUtil.getScreenRectangle(location))
+        val margin = JBUI.scale(4)
+        area.grow(-margin, -margin)
+        return area
+    }
+
+    /** Scrolls the editor so that [range] is beside the popup at [popupBounds] (screen coordinates), not under it. */
+    private fun scrollBesidePopup(editor: EditorEx, range: Range, popupBounds: Rectangle?) {
+        val visible = editor.scrollingModel.visibleArea
+        val viewTop = Point(0, visible.y).also { SwingUtilities.convertPointToScreen(it, editor.contentComponent) }.y
+        val popupTop = ((popupBounds?.y ?: viewTop) - viewTop).coerceIn(0, visible.height)
+        val popupBottom = ((popupBounds?.let { it.y + it.height } ?: viewTop) - viewTop).coerceIn(popupTop, visible.height)
+        val changeTop = editor.logicalPositionToXY(LogicalPosition(range.line1, 0)).y
+        // A DELETED range has no current lines: it is the line boundary at line1.
+        val changeBottom = if (range.type == Range.DELETED) changeTop else editor.logicalPositionToXY(LogicalPosition(range.line2, 0)).y
+        val target = ScopeGutterPopupPlacement.scrollBeside(
+            visible.y, visible.height, popupTop, popupBottom, changeTop, changeBottom, editor.lineHeight)
+        val maxScroll = maxOf(0, editor.contentComponent.height - visible.height)
+        if (target != visible.y) editor.scrollingModel.scrollVertically(target.coerceIn(0, maxScroll))
+    }
+
+    /** Screen positions of [range] and of the clicked visual line, for [ScopeGutterPopupPlacement]. */
+    private fun popupAnchor(editor: EditorEx, range: Range, x: Int, clickLine: Int): ScopeGutterPopupAnchor {
+        fun screenY(y: Int): Int = Point(0, y).also { SwingUtilities.convertPointToScreen(it, editor.contentComponent) }.y
+        // A DELETED range has no current lines (line2 == line1): it ends where it starts.
+        val endLine = if (range.type == Range.DELETED) range.line1 else range.line2
+        val clickTop = editor.visualLineToY(clickLine)
+        return ScopeGutterPopupAnchor(
+            x = x,
+            rangeTop = screenY(editor.logicalPositionToXY(LogicalPosition(range.line1, 0)).y),
+            rangeBottom = screenY(editor.logicalPositionToXY(LogicalPosition(endLine, 0)).y),
+            clickTop = screenY(clickTop),
+            clickBottom = screenY(clickTop + editor.lineHeight),
+        )
+    }
+
+    /** The diff is at most [maxWidth] wide and 20 lines high; the popup placement can make it lower. */
+    private fun createInlineDiffPanel(editor: EditorEx, change: PopupChange, maxWidth: Int): JPanel {
+        val range = change.range
         val panel = JPanel(BorderLayout())
 
         /* Get content based on range type:
@@ -358,16 +459,15 @@ internal class ScopeGutterPopupPanel(
              MODIFIED  → show the scope-base lines; word-level diff highlights what changed
              INSERTED  → nothing to show (the inserted lines are already visible in the editor) */
         val content = when (range.type) {
-            Range.DELETED, Range.MODIFIED -> diffViewer.getVcsContentForRange(range, includeContext = false)
+            Range.DELETED, Range.MODIFIED -> change.base.getVcsContentForRange(range, includeContext = false)
             else -> ""
         }
 
         if (content.isEmpty()) return panel
 
-        // Count lines to determine if we need to limit the height
-        val lineCount = content.count { it == '\n' } + 1
+        val lines = content.split('\n')
+        val lineCount = lines.size
         val maxLines = 20
-        val shouldLimitHeight = lineCount > maxLines
 
         // Create EditorTextField with syntax highlighting and diff colors (like IDE)
         val textField = EditorTextField(content, project, file.fileType)
@@ -375,28 +475,12 @@ internal class ScopeGutterPopupPanel(
         textField.setOneLineMode(false)
         textField.setFontInheritedFromLAF(false)
 
-        /* Calculate reasonable width based on editor viewport.
-           Use 90% of the editor's visible width as maximum */
-        val editorVisibleWidth = editor.scrollingModel.visibleArea.width
-        val maxPopupWidth = (editorVisibleWidth * 0.9).toInt()
-
-        // Calculate width based on content, but cap at 90% of editor width
-        val lines = content.split('\n')
-        val maxLineLength = lines.maxOfOrNull { it.length } ?: 80
-        val charWidth = editor.colorsScheme.getFont(EditorFontType.PLAIN).size
-        val contentWidth = maxLineLength * charWidth
-        val preferredWidth = kotlin.math.min(contentWidth, maxPopupWidth)
-
-        // Set preferred size to limit height if needed
-        if (shouldLimitHeight) {
-            val lineHeight = editor.lineHeight
-            val maxHeight = lineHeight * maxLines
-            textField.preferredSize = Dimension(preferredWidth, maxHeight)
-        } else {
-            val lineHeight = editor.lineHeight
-            val contentHeight = lineHeight * lineCount
-            textField.preferredSize = Dimension(preferredWidth, contentHeight)
-        }
+        /* Width of the longest line in the editor font, tabs expanded, plus room for the scrollbar.
+           Wider content scrolls horizontally. */
+        val tabSize = editor.settings.getTabSize(project)
+        val columns = lines.maxOf { line -> line.sumOf { if (it == '\t') tabSize else 1 } }
+        val contentWidth = columns * EditorUtil.getPlainSpaceWidth(editor) + JBUI.scale(16)
+        textField.preferredSize = Dimension(minOf(contentWidth, maxWidth), editor.lineHeight * minOf(lineCount, maxLines))
 
         textField.addSettingsProvider { popupEditor ->
             popupEditor.setVerticalScrollbarVisible(true)
@@ -452,37 +536,31 @@ internal class ScopeGutterPopupPanel(
             }
         }
 
-        // Wrap in a panel with border (like IDE)
-        val editorComponent = if (shouldLimitHeight) {
-            // Create a layered panel with fade-out effect
-            object : JPanel(BorderLayout()) {
-                override fun paintComponent(g: java.awt.Graphics) {
-                    super.paintComponent(g)
+        // Wrap in a panel with border (like IDE), which fades out the bottom when there is more below.
+        val editorComponent = object : JPanel(BorderLayout()) {
+            override fun paintComponent(g: java.awt.Graphics) {
+                super.paintComponent(g)
+                // More lines than fit: over 20, or the placement made the popup lower.
+                if (lineCount <= maxLines && textField.height >= textField.preferredSize.height) return
 
-                    // Draw fade-out gradient at the bottom
-                    val g2d = g as Graphics2D
-                    val fadeHeight = JBUI.scale(30)
-                    val startY = height - fadeHeight
+                val g2d = g as Graphics2D
+                val fadeHeight = JBUI.scale(30)
+                val startY = height - fadeHeight
 
-                    val popupBackgroundColor = editor.colorsScheme.getColor(EditorColors.CHANGED_LINES_POPUP)
-                        ?: editor.backgroundColor
+                val popupBackgroundColor = editor.colorsScheme.getColor(EditorColors.CHANGED_LINES_POPUP)
+                    ?: editor.backgroundColor
 
-                    val gradient = GradientPaint(
-                        0f, startY.toFloat(),
-                        ColorUtil.toAlpha(popupBackgroundColor, 0),
-                        0f, height.toFloat(),
-                        ColorUtil.toAlpha(popupBackgroundColor, 255)
-                    )
-                    g2d.paint = gradient
-                    g2d.fillRect(0, startY, width, fadeHeight)
-                }
-            }.apply {
-                add(textField, BorderLayout.CENTER)
+                val gradient = GradientPaint(
+                    0f, startY.toFloat(),
+                    ColorUtil.toAlpha(popupBackgroundColor, 0),
+                    0f, height.toFloat(),
+                    ColorUtil.toAlpha(popupBackgroundColor, 255)
+                )
+                g2d.paint = gradient
+                g2d.fillRect(0, startY, width, fadeHeight)
             }
-        } else {
-            JPanel(BorderLayout()).apply {
-                add(textField, BorderLayout.CENTER)
-            }
+        }.apply {
+            add(textField, BorderLayout.CENTER)
         }
 
         val borderColor = JBColor.namedColor("VersionControl.MarkerPopup.borderColor", JBColor(Gray._206, Gray._75))
@@ -509,7 +587,8 @@ internal class ScopeGutterPopupPanel(
         }
     }
 
-    private fun rollbackRange(editor: EditorEx, range: Range) {
+    private fun rollbackRange(editor: EditorEx, change: PopupChange) {
+        val range = change.range
         WriteCommandAction.runWriteCommandAction(project) {
             try {
                 LOG.debug("Rolling back range type=${range.type}, line1=${range.line1}, line2=${range.line2}, vcsLine1=${range.vcsLine1}, vcsLine2=${range.vcsLine2}")
@@ -524,7 +603,7 @@ internal class ScopeGutterPopupPanel(
                     }
                     Range.DELETED -> {
                         // For deleted lines, insert the base content (without context)
-                        val baseContent = diffViewer.getVcsContentForRange(range, includeContext = false)
+                        val baseContent = change.base.getVcsContentForRange(range, includeContext = false)
                         LOG.debug("Restoring deleted content: ${baseContent.length} chars")
                         if (baseContent.isNotEmpty()) {
                             if (range.line1 >= document.lineCount) {
@@ -539,7 +618,7 @@ internal class ScopeGutterPopupPanel(
                     }
                     Range.MODIFIED -> {
                         // For modified lines, replace with base content (without context)
-                        val baseContent = diffViewer.getVcsContentForRange(range, includeContext = false)
+                        val baseContent = change.base.getVcsContentForRange(range, includeContext = false)
                         LOG.debug("Replacing modified content: ${baseContent.length} chars")
                         val startOffset = document.getLineStartOffset(range.line1)
                         val endOffset = document.getLineEndOffset(range.line2 - 1)
@@ -553,14 +632,9 @@ internal class ScopeGutterPopupPanel(
         }
     }
 
-    private fun copyRangeToClipboard(editor: EditorEx, range: Range) {
-        val text = document.getText(
-            TextRange(
-                editor.logicalPositionToOffset(LogicalPosition(range.line1, 0)),
-                editor.logicalPositionToOffset(LogicalPosition(range.line2, 0))
-            )
-        )
-        val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
-        clipboard.setContents(StringSelection(text), null)
+    /** Copies the lines the change replaced or deleted, as they are in the version it is compared with. */
+    private fun copyBaseToClipboard(change: PopupChange) {
+        val text = change.base.getVcsContentForRange(change.range, includeContext = false)
+        CopyPasteManager.getInstance().setContents(StringSelection(text + "\n"))
     }
 }
