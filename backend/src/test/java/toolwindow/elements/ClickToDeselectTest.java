@@ -19,7 +19,13 @@ public class ClickToDeselectTest {
     public void createTree() throws Exception {
         EventQueue.invokeAndWait(() -> {
             tree = new JTree(new String[]{"a", "b", "c"});
-            tree.setUI(new BasicTreeUI());
+            tree.setUI(new BasicTreeUI() {
+                /** The default asks the toolkit for the menu shortcut key, which fails without a display (CI). */
+                @Override
+                protected boolean isToggleSelectionEvent(MouseEvent e) {
+                    return SwingUtilities.isLeftMouseButton(e) && e.isControlDown();
+                }
+            });
             tree.setRootVisible(false);
             tree.setSize(200, 200);
             ClickToDeselect clickToDeselect = ClickToDeselect.install(tree);
