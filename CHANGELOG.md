@@ -18,6 +18,7 @@
 - Fixed Copy in the Git Scope gutter popup copying the current lines instead of the old ones
 - Fixed file colors coming from the scope of another open project, such as a worktree inside the main checkout (based
   on a fix by ke20 in [#122](https://github.com/comod/git-scope-pro/issues/122))
+- Fixed [the Git Scope window being empty in IntelliJ IDEA 2026.1.0](https://github.com/comod/git-scope-pro/issues/124)
 
 ## [2026.2.5]
 
