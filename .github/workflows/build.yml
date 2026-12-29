@@ -31,7 +31,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Run Tests
-        run: ./gradlew :backend:test
+        run: ./gradlew :backend:test :frontend:test
 
       - name: Build Plugin
         run: ./gradlew buildPlugin
