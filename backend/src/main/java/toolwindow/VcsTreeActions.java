@@ -25,7 +25,7 @@ import java.util.Arrays;
 import java.util.List;
 
 public class VcsTreeActions {
-    public static class ShowInProjectAction extends AnAction {
+    public static class ShowInProjectAction extends DumbAwareAction {
         public ShowInProjectAction() {
             super("Show in Project", "Locate file in the Project view", AllIcons.General.Locate);
         }
@@ -82,7 +82,7 @@ public class VcsTreeActions {
         }
     }
 
-    public static class RollbackAction extends AnAction {
+    public static class RollbackAction extends DumbAwareAction {
         public RollbackAction() {
             super("Rollback...", "Rollback selected changes", AllIcons.Actions.Rollback);
         }
@@ -111,7 +111,7 @@ public class VcsTreeActions {
         }
     }
 
-    public static class CreatePatchAction extends AnAction {
+    public static class CreatePatchAction extends DumbAwareAction {
         public CreatePatchAction() {
             super("Create Patch...", "Create a patch file from selected changes", AllIcons.Vcs.Patch);
         }
@@ -136,7 +136,7 @@ public class VcsTreeActions {
         }
     }
 
-    public static class CopyAsPatchAction extends AnAction {
+    public static class CopyAsPatchAction extends DumbAwareAction {
         public CopyAsPatchAction() {
             super("Copy as Patch to Clipboard", "Copy selected changes as a patch to the clipboard", null);
         }
@@ -294,7 +294,7 @@ public class VcsTreeActions {
 
     /** Presentation toggles (untracked/deleted files, "Group By") right-align via {@link RightAlignedToolbarAction},
      * away from the action icons (rollback, create patch, ...) on the left. */
-    public static class ShowUntrackedFilesAction extends ToggleAction implements RightAlignedToolbarAction {
+    public static class ShowUntrackedFilesAction extends DumbAwareToggleAction implements RightAlignedToolbarAction {
         public ShowUntrackedFilesAction() {
             super("Show Untracked Files", "Show untracked (unversioned) files in this project", AllIcons.Vcs.ShowUnversionedFiles);
         }
@@ -320,7 +320,7 @@ public class VcsTreeActions {
         }
     }
 
-    public static class ShowDeletedFilesAction extends ToggleAction implements RightAlignedToolbarAction {
+    public static class ShowDeletedFilesAction extends DumbAwareToggleAction implements RightAlignedToolbarAction {
         public ShowDeletedFilesAction() {
             super("Show Deleted Files", "Show locally deleted files in this project", AllIcons.Actions.Close);
         }
@@ -354,7 +354,7 @@ public class VcsTreeActions {
         }
     }
 
-    public static class SelectOpenedFileAction extends AnAction {
+    public static class SelectOpenedFileAction extends DumbAwareAction {
         public SelectOpenedFileAction() {
             super("Select Opened File", "Select the file currently open in the editor", AllIcons.General.Locate);
         }

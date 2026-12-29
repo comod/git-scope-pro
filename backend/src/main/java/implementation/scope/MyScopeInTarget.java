@@ -2,6 +2,7 @@ package implementation.scope;
 
 import com.intellij.ide.SelectInContext;
 import com.intellij.ide.SelectInTarget;
+import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.wm.ToolWindow;
@@ -9,7 +10,7 @@ import com.intellij.openapi.wm.ToolWindowManager;
 import service.ToolWindowServiceInterface;
 import system.Defs;
 
-public class MyScopeInTarget implements SelectInTarget {
+public class MyScopeInTarget implements SelectInTarget, DumbAware {
     private final Project project;
 
     public MyScopeInTarget(Project project) {

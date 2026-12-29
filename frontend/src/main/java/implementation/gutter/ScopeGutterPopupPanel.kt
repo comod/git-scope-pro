@@ -25,6 +25,7 @@ import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.editor.markup.RangeHighlighter
 import com.intellij.openapi.progress.DumbProgressIndicator
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
@@ -171,7 +172,7 @@ internal class ScopeGutterPopupPanel(
         // Create toolbar with action buttons (IDE VCS gutter style)
         val actionGroup = DefaultActionGroup().apply {
             // Previous Change action
-            add(object : AnAction("Previous Change", "Go to previous change", AllIcons.Actions.PreviousOccurence) {
+            add(object : DumbAwareAction("Previous Change", "Go to previous change", AllIcons.Actions.PreviousOccurence) {
                 override fun actionPerformed(event: AnActionEvent) {
                     if (currentIndex > 0) {
                         currentIndex--
@@ -187,7 +188,7 @@ internal class ScopeGutterPopupPanel(
             })
 
             // Next Change action
-            add(object : AnAction("Next Change", "Go to next change", AllIcons.Actions.NextOccurence) {
+            add(object : DumbAwareAction("Next Change", "Go to next change", AllIcons.Actions.NextOccurence) {
                 override fun actionPerformed(event: AnActionEvent) {
                     if (currentIndex < changes.size - 1) {
                         currentIndex++
@@ -203,7 +204,7 @@ internal class ScopeGutterPopupPanel(
             })
 
             // Rollback action
-            add(object : AnAction("Rollback Lines", "Rollback changes to base version", AllIcons.Actions.Rollback) {
+            add(object : DumbAwareAction("Rollback Lines", "Rollback changes to base version", AllIcons.Actions.Rollback) {
                 override fun actionPerformed(event: AnActionEvent) {
                     popupRef?.cancel()
                     rollbackRange(editor, current)
@@ -211,7 +212,7 @@ internal class ScopeGutterPopupPanel(
             })
 
             // Show Diff action
-            add(object : AnAction("Show Diff", "Show diff for this change", AllIcons.Actions.Diff) {
+            add(object : DumbAwareAction("Show Diff", "Show diff for this change", AllIcons.Actions.Diff) {
                 override fun actionPerformed(event: AnActionEvent) {
                     popupRef?.cancel()
                     current.base.showDiffForRange(editor, current.range)
@@ -219,7 +220,7 @@ internal class ScopeGutterPopupPanel(
             })
 
             // Copy action (an inserted range has no base lines to copy)
-            add(object : AnAction("Copy", "Copy the base version of this change to the clipboard", AllIcons.Actions.Copy) {
+            add(object : DumbAwareAction("Copy", "Copy the base version of this change to the clipboard", AllIcons.Actions.Copy) {
                 override fun actionPerformed(event: AnActionEvent) {
                     popupRef?.cancel()
                     copyBaseToClipboard(current)
@@ -234,7 +235,7 @@ internal class ScopeGutterPopupPanel(
 
             // What the change is compared with: the scope's diff base (e.g. "master", "HEAD~2"), or HEAD.
             addSeparator()
-            add(object : AnAction(), com.intellij.openapi.actionSystem.ex.CustomComponentAction {
+            add(object : DumbAwareAction(), com.intellij.openapi.actionSystem.ex.CustomComponentAction {
                 override fun createCustomComponent(presentation: Presentation, place: String): javax.swing.JComponent {
                     val label = JBLabel(current.baseName)
                     label.foreground = UIUtil.getContextHelpForeground()

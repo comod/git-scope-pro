@@ -10,6 +10,9 @@
 ### Changed
 
 - Each scope has its own Git Scope window toggles, with defaults for new scopes in the settings
+- The Git Scope window and all Git Scope actions stay available while the IDE is indexing, or when a project has no index
+    - Git Scope only needs Git, not an index. This is also in line with the coming JetBrains Focus platform, where a
+      project may never get one.
 
 ### Fixes
 
