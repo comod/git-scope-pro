@@ -1,6 +1,5 @@
 package toolwindow;
 
-import com.intellij.ide.HelpTooltipKt;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ui.componentsList.layout.VerticalStackLayout;
 import com.intellij.openapi.util.text.HtmlChunk;
@@ -42,7 +41,7 @@ private JPanel createManualInputPanel(GitRepository repository, BranchTree branc
     manualInputPanel.setBorder(JBUI.Borders.empty(2, 8)); // top, left, bottom, right margins
     
     JBTextField manualInput = new JBTextField();
-    HelpTooltipKt.setToolTipText(manualInput, HtmlChunk.tag("div").attr("style", "white-space: nowrap;").children(
+    manualInput.setToolTipText(HtmlChunk.tag("div").attr("style", "white-space: nowrap;").children(
             HtmlChunk.text("Enter any valid Git reference:"),
             HtmlChunk.ul().children(
                     HtmlChunk.li().addText("Branch names (e.g., main, develop, feature/xyz)"),
@@ -51,7 +50,7 @@ private JPanel createManualInputPanel(GitRepository repository, BranchTree branc
                     HtmlChunk.li().addText("Commit hashes (full or abbreviated)"),
                     HtmlChunk.li().addText("Other Git syntax (e.g., @{upstream}, origin/main)")
             )
-    ));
+    ).toString());
     manualInput.getEmptyText()
             .setText("Enter branch, tag, or git ref...")
             .setFont(manualInput.getFont().deriveFont(Font.ITALIC));
@@ -111,12 +110,12 @@ private JPanel createManualInputPanel(GitRepository repository, BranchTree branc
         help.setLayout(new FlowLayout(FlowLayout.LEFT));
 
         JCheckBox checkBox = new JCheckBox("Only Changes Since Common Ancestor (git diff <selection>...HEAD)");
-        HelpTooltipKt.setToolTipText(checkBox, HtmlChunk.fragment(
+        checkBox.setToolTipText(HtmlChunk.fragment(
                 HtmlChunk.text("Compares HEAD against its common ancestor with the selection,"), HtmlChunk.br(),
                 HtmlChunk.text("so changes made on the selected branch since you branched off are excluded."), HtmlChunk.br(),
                 HtmlChunk.text("This is the diff a pull request shows."), HtmlChunk.br(),
                 HtmlChunk.text("Unchecked, the selection is compared directly to HEAD.")
-        ));
+        ).toString());
         checkBox.setSelected(this.state.getThreeDotsCheckBox());
         checkBox.setBorder(JBUI.Borders.empty(1)); // top, left, bottom, right padding
         checkBox.addActionListener(e -> this.state.setThreeDotsCheckBox(checkBox.isSelected()));

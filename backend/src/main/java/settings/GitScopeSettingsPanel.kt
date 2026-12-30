@@ -23,9 +23,13 @@ class GitScopeSettingsPanel {
     private lateinit var separateGutterRenderingCheckBox: JBCheckBox
     private lateinit var fadeGutterMarkersCheckBox: JBCheckBox
     private lateinit var gutterMarkerOpacitySlider: JSlider
+    private lateinit var scopePopupForIdeChangesCheckBox: JBCheckBox
     private lateinit var scopeFileColorsCheckBox: JBCheckBox
     private lateinit var showUntrackedFilesCheckBox: JBCheckBox
     private lateinit var showDeletedFilesCheckBox: JBCheckBox
+    private lateinit var reviewModeCheckBox: JBCheckBox
+    private lateinit var hideReviewedFilesCheckBox: JBCheckBox
+    private lateinit var navigationMarksReviewedCheckBox: JBCheckBox
     private lateinit var navigationSkipsHiddenFilesCheckBox: JBCheckBox
     private lateinit var clearReviewedButton: JButton
     private lateinit var reviewedStatsLabel: JLabel
@@ -35,6 +39,11 @@ class GitScopeSettingsPanel {
             row {
                 separateGutterRenderingCheckBox = checkBox("Separate Git Scope and IDE gutter rendering")
                     .comment("When enabled, Git Scope gutter markers are rendered to the left of the line numbers")
+                    .component
+            }
+            row {
+                scopePopupForIdeChangesCheckBox = checkBox("Use the Git Scope popup for IDE gutter markers")
+                    .comment("Clicking an IDE change marker opens the Git Scope popup instead of the IDE's")
                     .component
             }
             lateinit var fadeCell: Cell<JBCheckBox>
@@ -70,7 +79,7 @@ class GitScopeSettingsPanel {
                     .component
             }
         }
-        group("Working Tree (default for new projects)") {
+        group("Git Scope Window (default for new scopes)") {
             row {
                 showUntrackedFilesCheckBox = checkBox("Display untracked files")
                     .comment("Initial state of the \"Show Untracked Files\" toggle in the Git Scope window")
@@ -81,8 +90,26 @@ class GitScopeSettingsPanel {
                     .comment("Initial state of the \"Show Deleted Files\" toggle in the Git Scope window")
                     .component
             }
+            lateinit var reviewModeCell: Cell<JBCheckBox>
+            row {
+                reviewModeCell = checkBox("Review mode")
+                    .comment("Initial state of the \"Review Mode\" toggle in the Git Scope window")
+                reviewModeCheckBox = reviewModeCell.component
+            }
+            indent {
+                row {
+                    hideReviewedFilesCheckBox = checkBox("Hide reviewed files")
+                        .comment("Initial state of the \"Hide Reviewed Files\" toggle in the Git Scope window")
+                        .component
+                }.enabledIf(reviewModeCell.selected)
+            }
         }
         group("Review") {
+            row {
+                navigationMarksReviewedCheckBox = checkBox("Navigation marks files as reviewed")
+                    .comment("In review mode, a file is marked when Next/Previous Change has stepped through all its changes and moves on to another file")
+                    .component
+            }
             row {
                 navigationSkipsHiddenFilesCheckBox = checkBox("Navigation skips reviewed files hidden from the tree").component
             }
@@ -136,6 +163,10 @@ class GitScopeSettingsPanel {
         get() = gutterMarkerOpacitySlider.value
         set(value) { gutterMarkerOpacitySlider.value = value }
 
+    var isScopePopupForIdeChanges: Boolean
+        get() = scopePopupForIdeChangesCheckBox.isSelected
+        set(value) { scopePopupForIdeChangesCheckBox.isSelected = value }
+
     var isScopeFileColors: Boolean
         get() = scopeFileColorsCheckBox.isSelected
         set(value) { scopeFileColorsCheckBox.isSelected = value }
@@ -148,7 +179,19 @@ class GitScopeSettingsPanel {
         get() = showDeletedFilesCheckBox.isSelected
         set(value) { showDeletedFilesCheckBox.isSelected = value }
 
+    var isReviewMode: Boolean
+        get() = reviewModeCheckBox.isSelected
+        set(value) { reviewModeCheckBox.isSelected = value }
+
+    var isHideReviewedFiles: Boolean
+        get() = hideReviewedFilesCheckBox.isSelected
+        set(value) { hideReviewedFilesCheckBox.isSelected = value }
+
     var isNavigationSkipsHiddenFiles: Boolean
         get() = navigationSkipsHiddenFilesCheckBox.isSelected
         set(value) { navigationSkipsHiddenFilesCheckBox.isSelected = value }
+
+    var isNavigationMarksReviewed: Boolean
+        get() = navigationMarksReviewedCheckBox.isSelected
+        set(value) { navigationMarksReviewedCheckBox.isSelected = value }
 }

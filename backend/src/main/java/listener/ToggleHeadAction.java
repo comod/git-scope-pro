@@ -1,12 +1,12 @@
 package listener;
 
-import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.project.DumbAwareAction;
 import service.ViewService;
 
 import java.util.Objects;
 
-public class ToggleHeadAction extends AnAction {
+public class ToggleHeadAction extends DumbAwareAction {
 
     @Override
     public void actionPerformed(AnActionEvent e) {

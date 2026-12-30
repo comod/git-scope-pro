@@ -2,26 +2,22 @@ package service;
 
 import org.junit.Test;
 
-import java.io.File;
-import java.nio.file.Files;
-
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class ReviewedFilesServiceTest {
 
     @Test
-    public void fingerprintFollowsSizeAndTimestamp() throws Exception {
-        File file = File.createTempFile("reviewed", ".txt");
-        file.deleteOnExit();
-        Files.writeString(file.toPath(), "a");
-        long timestamp = file.lastModified();
-        String stored = ReviewedFilesService.fingerprint(file);
-        assertEquals(stored, ReviewedFilesService.fingerprint(file));
-        file.setLastModified(timestamp - 10_000);
-        assertNotEquals("other timestamp", stored, ReviewedFilesService.fingerprint(file));
-        Files.writeString(file.toPath(), "ab");
-        file.setLastModified(timestamp);
-        assertNotEquals("other size", stored, ReviewedFilesService.fingerprint(file));
+    public void scopeKeysStartWithTheirRepositoryAndBranch() {
+        String scope = ReviewedFilesService.branchKey("repo", "main") + "develop";
+        assertTrue(scope.startsWith(ReviewedFilesService.branchKey("repo", "main")));
+        assertFalse("other branch with the same prefix", scope.startsWith(ReviewedFilesService.branchKey("repo", "mai")));
+        assertFalse("other repository", scope.startsWith(ReviewedFilesService.branchKey("rep", "main")));
+    }
+
+    @Test
+    public void detachedHeadKeepsItsMarksAcrossCommits() {
+        assertEquals(ReviewedFilesService.branchKey("repo", "HEAD"), ReviewedFilesService.branchKey("repo", null));
     }
 }

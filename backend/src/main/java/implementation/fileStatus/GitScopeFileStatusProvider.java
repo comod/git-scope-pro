@@ -1,7 +1,6 @@
 package implementation.fileStatus;
 
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.project.ProjectManager;
 import com.intellij.openapi.vcs.FileStatus;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.ChangeListManager;
@@ -28,15 +27,20 @@ import java.util.Map;
  */
 public class GitScopeFileStatusProvider implements FileStatusProvider {
 
+    private final Project project;
+
+    /** The extension point is project-level, so the platform creates one provider per project. */
+    public GitScopeFileStatusProvider(@NotNull Project project) {
+        this.project = project;
+    }
+
     @Override
     public @Nullable FileStatus getFileStatus(@NotNull VirtualFile virtualFile) {
         if (!GitScopeSettings.getInstance().isScopeFileColors()) {
             return null;
         }
 
-        // Get the project from the context
-        Project project = getProjectFromFile(virtualFile);
-        if (project == null || project.isDisposed()) {
+        if (project.isDisposed()) {
             return null;
         }
 
@@ -78,27 +82,4 @@ public class GitScopeFileStatusProvider implements FileStatusProvider {
         // File not in scope changes - return null to let default provider handle it
         return null;
     }
-
-    /**
-     * Helper to get project from VirtualFile context.
-     * This is a workaround since FileStatusProvider doesn't pass project directly.
-     */
-    private @Nullable Project getProjectFromFile(@NotNull VirtualFile virtualFile) {
-        // FileStatusProvider is project-specific, so we can use ProjectManager
-        ProjectManager projectManager =
-            ProjectManager.getInstance();
-
-        for (com.intellij.openapi.project.Project project : projectManager.getOpenProjects()) {
-            if (project.isDisposed()) {
-                continue;
-            }
-            // Check if this file belongs to this project
-            String basePath = project.getBasePath();
-            if (basePath != null && virtualFile.getPath().startsWith(basePath)) {
-                return project;
-            }
-        }
-        return null;
-    }
-
 }

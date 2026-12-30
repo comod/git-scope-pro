@@ -7,6 +7,9 @@ public class MyModelBase {
 
     public String customTabName;
 
+    /** The toolbar toggles of the scope; null in scopes saved before scopes had their own. */
+    public ScopeToggles.Saved toggles;
+
     public TargetBranchMap getTargetBranchMap() {
         return targetBranchMap;
     }
@@ -28,5 +31,13 @@ public class MyModelBase {
 
     public void setCustomTabName(String customTabName) {
         this.customTabName = customTabName;
+    }
+
+    public ScopeToggles.Saved getSavedToggles() {
+        return toggles;
+    }
+
+    public void setSavedToggles(ScopeToggles.Saved toggles) {
+        this.toggles = toggles;
     }
 }

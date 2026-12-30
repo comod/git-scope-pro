@@ -1,6 +1,7 @@
 package utils;
 
 import com.intellij.diff.util.DiffUserDataKeys;
+import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vcs.FilePath;
@@ -14,6 +15,7 @@ import com.intellij.openapi.vcs.changes.ui.ChangeDiffRequestChain;
 import com.intellij.openapi.vcs.history.VcsRevisionNumber;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import service.ReviewTarget;
 
 import java.util.List;
 import java.util.Map;
@@ -36,7 +38,8 @@ public final class ScopeDiff {
      */
     public static @Nullable ChangeDiffRequestChain.Producer buildProducer(@NotNull Project project,
                                                                           @NotNull Change change,
-                                                                          @NotNull String scopeDisplayName) {
+                                                                          @NotNull String scopeDisplayName,
+                                                                          @Nullable ReviewTarget reviewTarget) {
         FilePath filePath = ChangesUtil.getAfterPath(change);
         if (filePath == null) {
             filePath = ChangesUtil.getBeforePath(change);
@@ -48,12 +51,14 @@ public final class ScopeDiff {
                 withScopeName(change.getBeforeRevision(), scopeDisplayName),
                 new CurrentContentRevision(filePath)
         );
-        return ChangeDiffRequestProducer.create(project, modifiedChange, diffContext(change));
+        return ChangeDiffRequestProducer.create(project, modifiedChange, diffContext(reviewTarget));
     }
 
-    /** Diff request user data holding the "mark as viewed" toolbar button for {@code change}. */
-    public static @NotNull Map<Key<?>, Object> diffContext(@NotNull Change change) {
-        return Map.<Key<?>, Object>of(DiffUserDataKeys.CONTEXT_ACTIONS, List.of(new MarkViewedAndNextAction(change)));
+    /** Diff request user data with the file to review and the toolbar button to mark it, if it can be marked. */
+    public static @NotNull Map<Key<?>, Object> diffContext(@Nullable ReviewTarget reviewTarget) {
+        if (reviewTarget == null) return Map.of();
+        return Map.of(MarkReviewedAndNextAction.TARGET, reviewTarget, DiffUserDataKeys.CONTEXT_ACTIONS,
+                List.of(ActionManager.getInstance().getAction(MarkReviewedAndNextAction.ID)));
     }
 
     /** Decorates a revision's displayed number with the scope name, e.g. "abc1234 (master)". */

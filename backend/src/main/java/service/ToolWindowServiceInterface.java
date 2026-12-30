@@ -31,8 +31,8 @@ public interface ToolWindowServiceInterface {
     void selectFile(VirtualFile file);
 
     /**
-     * Paths of the displayed changes in the order the tool window shows them, or an empty list when
-     * it has no tree yet. Safe to call from any thread.
+     * Paths of the changes in the order the tool window shows them, with hidden reviewed files at
+     * their place, or an empty list when it has no tree yet. Safe to call from any thread.
      */
     java.util.List<String> getDisplayOrderedPaths();
 

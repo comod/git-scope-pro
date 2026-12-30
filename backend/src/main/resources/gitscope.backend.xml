@@ -39,6 +39,7 @@
                 displayName="Git Scope"/>
 
         <postStartupActivity implementation="listener.BackendStartupActivity"/>
+        <editorFactoryDocumentListener implementation="listener.MyDocumentListener"/>
 
         <projectService serviceImplementation="state.State"/>
         <projectService serviceImplementation="service.ReviewedFilesService"/>
@@ -53,6 +54,9 @@
         <projectService
                 serviceInterface="service.ToolWindowServiceInterface"
                 serviceImplementation="service.ToolWindowService"/>
+        <diff.actions.ShowStandaloneDiffAction.ExtensionProvider
+                implementation="toolwindow.ShowScopeDiffProvider" order="first"/>
+        <diff.DiffExtension implementation="utils.ScopeDiffExtension"/>
         <vcs.fileStatusProvider implementation="implementation.fileStatus.GitScopeFileStatusProvider"/>
         <platform.rpc.backend.remoteApiProvider implementation="rpc.BackendGutterRpcProvider"/>
         <platform.rpc.backend.remoteApiProvider implementation="rpc.BackendUtilRpcProvider"/>
@@ -66,6 +70,20 @@
         <action id="listener.VcsContextMenuAction" class="listener.VcsContextMenuAction" text="Use Commit as Git Scope" icon="AllIcons.Actions.Diff">
             <add-to-group group-id="Vcs.Log.ContextMenu" anchor="after"
                           relative-to-action="Vcs.CopyRevisionNumberAction"/>
+        </action>
+        <!-- In the toolbar of the scope diff, after the previous/next difference arrows; registered to take a shortcut. Same shortcut as "viewed" in the
+             GitHub plugin; macOS turns control into command. Removed where a keymap uses it for another action. -->
+        <action id="GitScope.MarkReviewedAndNext"
+                class="utils.MarkReviewedAndNextAction"
+                text="Mark as Reviewed and Go to Next File"
+                description="Mark the file shown in the Git Scope diff as reviewed and open the next file; on a reviewed file, open the next file"
+                icon="AllIcons.Actions.Checked">
+            <keyboard-shortcut keymap="$default" first-keystroke="control shift S"/>
+            <keyboard-shortcut keymap="NetBeans 6.5" first-keystroke="control shift S" remove="true"/>
+            <keyboard-shortcut keymap="Visual Studio" first-keystroke="control shift S" remove="true"/>
+            <keyboard-shortcut keymap="QtCreator" first-keystroke="control shift S" remove="true"/>
+            <keyboard-shortcut keymap="Visual Studio OSX" first-keystroke="shift meta S" remove="true"/>
+            <keyboard-shortcut keymap="QtCreator (Mac OS X)" first-keystroke="shift meta S" remove="true"/>
         </action>
 
         <!-- Tab context menu actions are registered by the frontend module for both modes; see

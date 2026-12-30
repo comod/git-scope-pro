@@ -28,5 +28,6 @@ data class GutterFileDataDto(
     val separateGutterRendering: Boolean = false,
     val fadeGutterMarkers: Boolean = false,
     val gutterMarkerOpacity: Int = 60,
+    val scopePopupForIdeChanges: Boolean = false,
     val contentsIncluded: Boolean = true
 )

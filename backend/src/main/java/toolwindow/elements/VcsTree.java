@@ -10,6 +10,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import implementation.compare.ChangesService;
+import model.MyModel;
 import service.ViewService;
 import state.WindowPositionTracker;
 import state.WindowPositionTracker.ScrollPosition;
@@ -25,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public class VcsTree extends JPanel {
@@ -32,6 +34,8 @@ public class VcsTree extends JPanel {
     private static final int UPDATE_TIMEOUT_SECONDS = 30;
 
     private final Project project;
+    /** The tab this tree shows. */
+    private final MyModel model;
     private final WindowPositionTracker positionTracker;
 
     private final AtomicLong updateSequence = new AtomicLong(0);
@@ -51,8 +55,9 @@ public class VcsTree extends JPanel {
     private MySimpleChangesBrowser singleBrowser = null;
     private CompletableFuture<MySimpleChangesBrowser> pendingBrowserCreation = null;
 
-    public VcsTree(Project project) {
+    public VcsTree(Project project, MyModel model) {
         this.project = project;
+        this.model = model;
         this.positionTracker = new WindowPositionTracker(
                 this::getCurrentTabId,
                 this::onVcsTreeLoaded,
@@ -100,27 +105,24 @@ public class VcsTree extends JPanel {
     }
 
     /**
-     * Paths of the displayed changes, in the order the tree shows them.
+     * Supplies the paths of the changes in the order the tree shows them. Call this on the EDT and the
+     * supplier on a background thread.
      *
      * <p>Change navigation follows this rather than sorting paths itself, because the order depends
      * on the tree's grouping — by module, repository or directory, switchable from the toolbar — and
      * only the tree knows which is active. Grouping by module, for example, puts a repository-root
      * file after the files of a nested source module, which no path comparison would reproduce.
      *
-     * <p>Returns an empty list when the tool window has not built its tree yet; navigation then
+     * <p>Hidden reviewed files are included at the place they have when shown, so navigation can
+     * continue from one.
+     *
+     * <p>Supplies an empty list when the tool window has not built its tree yet; navigation then
      * falls back to plain file-tree ordering.
      */
-    public List<String> getDisplayOrderedPaths() {
-        if (currentBrowser == null) return Collections.emptyList();
-
-        List<String> paths = new ArrayList<>();
-        // traverse() is a pre-order DFS of the tree model, i.e. exactly the displayed order.
-        for (Change change : com.intellij.openapi.vcs.changes.ui.VcsTreeModelData
-                .all(currentBrowser.getViewer())
-                .userObjects(Change.class)) {
-            paths.add(ChangesUtil.getFilePath(change).getPath());
-        }
-        return paths;
+    public Supplier<List<String>> displayOrder() {
+        if (currentBrowser == null) return Collections::emptyList;
+        Supplier<List<Change>> order = currentBrowser.displayOrder();
+        return () -> order.get().stream().map(change -> ChangesUtil.getFilePath(change).getPath()).toList();
     }
 
     public void refreshReviewed() {
@@ -228,8 +230,8 @@ public class VcsTree extends JPanel {
         if (shouldSkipUpdate(changes)) {
             LOG.debug("VcsTree.update() SKIPPED - changes match last update (size: " +
                      (changes != null ? changes.size() : "null") + ")");
-            // The scope or the files can change with the same paths, so redraw the marks.
-            refreshReviewed();
+            // The base or the files can change with the same paths, so redraw the marks.
+            if (currentBrowser != null && changes != null) currentBrowser.refreshReviewed(new ArrayList<>(changes));
             return;
         }
 
@@ -295,7 +297,7 @@ public class VcsTree extends JPanel {
                     // Create single browser instance
                     LOG.debug("VcsTree: Creating single browser instance");
                     CompletableFuture<MySimpleChangesBrowser> creationFuture =
-                            MySimpleChangesBrowser.createAsync(project, this, changesCopy)
+                            MySimpleChangesBrowser.createAsync(project, model, changesCopy)
                                     .thenApply(newBrowser -> {
                                         singleBrowser = newBrowser;
                                         pendingBrowserCreation = null;

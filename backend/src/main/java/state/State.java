@@ -6,6 +6,7 @@ import com.intellij.openapi.components.StoragePathMacros;
 import com.intellij.util.xmlb.XmlSerializerUtil;
 import com.intellij.util.xmlb.annotations.OptionTag;
 import model.MyModelBase;
+import model.ScopeToggles;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -43,14 +44,19 @@ public class State implements PersistentStateComponent<State> {
     public Boolean threeDotsCheckBox = false;
 
     /**
-     * Per-project "show untracked/deleted files" toggle (Git Scope window buttons, #111). Null
-     * until {@link service.ViewService} seeds it from {@link settings.GitScopeSettings}'s
-     * new-project default on first load; from then on this project's own value is authoritative.
+     * The "show untracked/deleted files" toggles of the HEAD tab (Git Scope window buttons, #111); each
+     * scope has its own, see {@link model.ScopeToggles}. Null until {@link service.ViewService} seeds it
+     * from {@link settings.GitScopeSettings}'s default on first load; from then on the stored value is
+     * authoritative. Scopes saved before they had their own toggles start from these.
      */
     public Boolean showUntrackedFiles;
     public Boolean showDeletedFiles;
-    public boolean reviewModeEnabled;
-    public boolean hideReviewedFiles;
+    /**
+     * The "Review Mode" and "Hide Reviewed Files" toggles of the HEAD tab; null until seeded like the toggles above.
+     * The fields are stored, not the boolean getters and setters, so a seeded false is stored too.
+     */
+    public Boolean reviewModeEnabled;
+    public Boolean hideReviewedFiles;
 
     public List<MyModelBase> getModelData() {
         return modelData;
@@ -85,7 +91,7 @@ public class State implements PersistentStateComponent<State> {
     }
 
     public boolean getReviewModeEnabled() {
-        return reviewModeEnabled;
+        return Boolean.TRUE.equals(reviewModeEnabled);
     }
 
     public void setReviewModeEnabled(boolean value) {
@@ -93,11 +99,58 @@ public class State implements PersistentStateComponent<State> {
     }
 
     public boolean getHideReviewedFiles() {
-        return hideReviewedFiles;
+        return Boolean.TRUE.equals(hideReviewedFiles);
     }
 
     public void setHideReviewedFiles(boolean value) {
         hideReviewedFiles = value;
+    }
+
+    /** The toggles of the HEAD tab, kept in the fields above; each scope has its own. */
+    private final transient ScopeToggles headToggles = new ScopeToggles() {
+        @Override
+        public boolean isShowUntrackedFiles() {
+            return Boolean.TRUE.equals(showUntrackedFiles);
+        }
+
+        @Override
+        public void setShowUntrackedFiles(boolean value) {
+            showUntrackedFiles = value;
+        }
+
+        @Override
+        public boolean isShowDeletedFiles() {
+            return Boolean.TRUE.equals(showDeletedFiles);
+        }
+
+        @Override
+        public void setShowDeletedFiles(boolean value) {
+            showDeletedFiles = value;
+        }
+
+        @Override
+        public boolean isReviewMode() {
+            return getReviewModeEnabled();
+        }
+
+        @Override
+        public void setReviewMode(boolean value) {
+            setReviewModeEnabled(value);
+        }
+
+        @Override
+        public boolean isHideReviewedFiles() {
+            return getHideReviewedFiles();
+        }
+
+        @Override
+        public void setHideReviewedFiles(boolean value) {
+            State.this.setHideReviewedFiles(value);
+        }
+    };
+
+    public @NotNull ScopeToggles headToggles() {
+        return headToggles;
     }
 
     // In your State class, add these methods:

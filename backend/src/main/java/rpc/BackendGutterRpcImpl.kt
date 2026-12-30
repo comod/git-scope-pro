@@ -133,6 +133,7 @@ class BackendGutterRpcImpl : GutterRpcApi {
         separateGutterRendering = GitScopeSettings.getInstance().isSeparateGutterRendering,
         fadeGutterMarkers = GitScopeSettings.getInstance().isFadeGutterMarkers,
         gutterMarkerOpacity = GitScopeSettings.getInstance().gutterMarkerOpacity,
+        scopePopupForIdeChanges = GitScopeSettings.getInstance().isScopePopupForIdeChanges,
         contentsIncluded = includeContents
     )
 }

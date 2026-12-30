@@ -11,23 +11,21 @@ import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.actions.CreatePatchFromChangesAction;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ide.projectView.ProjectView;
-import com.intellij.util.ArrayUtil;
 import model.MyModel;
+import model.ScopeToggles;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import service.ReviewedFilesService;
 import service.ToolWindowServiceInterface;
 import service.ViewService;
-import state.State;
 import utils.CustomRollback;
 
+import javax.swing.Icon;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.BiConsumer;
-import java.util.function.Predicate;
 
 public class VcsTreeActions {
-    public static class ShowInProjectAction extends AnAction {
+    public static class ShowInProjectAction extends DumbAwareAction {
         public ShowInProjectAction() {
             super("Show in Project", "Locate file in the Project view", AllIcons.General.Locate);
         }
@@ -84,7 +82,7 @@ public class VcsTreeActions {
         }
     }
 
-    public static class RollbackAction extends AnAction {
+    public static class RollbackAction extends DumbAwareAction {
         public RollbackAction() {
             super("Rollback...", "Rollback selected changes", AllIcons.Actions.Rollback);
         }
@@ -113,7 +111,7 @@ public class VcsTreeActions {
         }
     }
 
-    public static class CreatePatchAction extends AnAction {
+    public static class CreatePatchAction extends DumbAwareAction {
         public CreatePatchAction() {
             super("Create Patch...", "Create a patch file from selected changes", AllIcons.Vcs.Patch);
         }
@@ -138,7 +136,7 @@ public class VcsTreeActions {
         }
     }
 
-    public static class CopyAsPatchAction extends AnAction {
+    public static class CopyAsPatchAction extends DumbAwareAction {
         public CopyAsPatchAction() {
             super("Copy as Patch to Clipboard", "Copy selected changes as a patch to the clipboard", null);
         }
@@ -189,55 +187,79 @@ public class VcsTreeActions {
         }
     }
 
-    /** The "Group By" dropdown with a Review section appended. */
-    public static class ViewOptionsGroup extends RightAlignedGroup {
-        private final AnAction[] reviewActions = {
-                new Separator("Review"),
-                new ReviewToggleAction("Enable Review Mode", State::getReviewModeEnabled, State::setReviewModeEnabled, false),
-                new ReviewToggleAction("Hide Reviewed Files", State::getHideReviewedFiles, State::setHideReviewedFiles, true),
-                new DumbAwareAction("Clear Reviewed Marks") {
-                    @Override
-                    public @NotNull ActionUpdateThread getActionUpdateThread() {
-                        return ActionUpdateThread.EDT;
-                    }
+    private abstract static class ReviewToggleAction extends DumbAwareToggleAction implements RightAlignedToolbarAction {
+        ReviewToggleAction(String text, String description, Icon icon) {
+            super(text, description, icon);
+        }
 
-                    @Override
-                    public void update(@NotNull AnActionEvent e) {
-                        e.getPresentation().setEnabled(isReviewMode(e));
-                    }
+        abstract boolean get(ScopeToggles toggles);
 
-                    @Override
-                    public void actionPerformed(@NotNull AnActionEvent e) {
-                        Project project = e.getProject();
-                        if (project == null) return;
-                        ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
-                        reviewed.clear(project.getService(ViewService.class).getCurrent());
-                        reviewed.refreshTree();
-                    }
-                }
-        };
+        abstract void set(ScopeToggles toggles, boolean value);
 
-        public ViewOptionsGroup(@NotNull ActionGroup groupBy) {
-            super(groupBy);
+        @Override
+        public @NotNull ActionUpdateThread getActionUpdateThread() {
+            return ActionUpdateThread.EDT;
         }
 
         @Override
-        public AnAction @NotNull [] getChildren(@Nullable AnActionEvent e) {
-            return ArrayUtil.mergeArrays(super.getChildren(e), reviewActions);
+        public boolean isSelected(@NotNull AnActionEvent e) {
+            Project project = e.getProject();
+            return project != null && get(toggles(project));
+        }
+
+        @Override
+        public void setSelected(@NotNull AnActionEvent e, boolean state) {
+            Project project = e.getProject();
+            if (project == null) return;
+            set(toggles(project), state);
+            project.getService(ViewService.class).save();
+            project.getService(ReviewedFilesService.class).refreshTree();
         }
     }
 
-    private static class ReviewToggleAction extends DumbAwareToggleAction {
-        private final Predicate<State> getter;
-        private final BiConsumer<State, Boolean> setter;
-        private final boolean needsReviewMode;
+    public static class ReviewModeAction extends ReviewToggleAction {
+        public ReviewModeAction() {
+            super("Review Mode", "Show a checkbox on each file to mark it as reviewed", AllIcons.Actions.Checked);
+        }
 
-        ReviewToggleAction(String text, Predicate<State> getter, BiConsumer<State, Boolean> setter,
-                           boolean needsReviewMode) {
-            super(text);
-            this.getter = getter;
-            this.setter = setter;
-            this.needsReviewMode = needsReviewMode;
+        @Override
+        boolean get(ScopeToggles toggles) {
+            return toggles.isReviewMode();
+        }
+
+        @Override
+        void set(ScopeToggles toggles, boolean value) {
+            toggles.setReviewMode(value);
+        }
+    }
+
+    /** Only enabled in review mode. */
+    public static class HideReviewedFilesAction extends ReviewToggleAction {
+        public HideReviewedFilesAction() {
+            super("Hide Reviewed Files", "Hide the files marked as reviewed", AllIcons.Actions.ToggleVisibility);
+        }
+
+        @Override
+        public void update(@NotNull AnActionEvent e) {
+            super.update(e);
+            e.getPresentation().setEnabled(isReviewMode(e));
+        }
+
+        @Override
+        boolean get(ScopeToggles toggles) {
+            return toggles.isHideReviewedFiles();
+        }
+
+        @Override
+        void set(ScopeToggles toggles, boolean value) {
+            toggles.setHideReviewedFiles(value);
+        }
+    }
+
+    /** Clears the marks of the current scope. Only shown in review mode. */
+    public static class ClearReviewedMarksAction extends DumbAwareAction {
+        public ClearReviewedMarksAction() {
+            super("Clear Reviewed Marks", "Clear the reviewed marks of all files in this scope", null);
         }
 
         @Override
@@ -247,33 +269,32 @@ public class VcsTreeActions {
 
         @Override
         public void update(@NotNull AnActionEvent e) {
-            super.update(e);
-            e.getPresentation().setEnabled(!needsReviewMode || isReviewMode(e));
+            e.getPresentation().setEnabledAndVisible(isReviewMode(e));
         }
 
         @Override
-        public boolean isSelected(@NotNull AnActionEvent e) {
-            Project project = e.getProject();
-            return project != null && getter.test(project.getService(State.class));
-        }
-
-        @Override
-        public void setSelected(@NotNull AnActionEvent e, boolean state) {
+        public void actionPerformed(@NotNull AnActionEvent e) {
             Project project = e.getProject();
             if (project == null) return;
-            setter.accept(project.getService(State.class), state);
-            project.getService(ReviewedFilesService.class).refreshTree();
+            ReviewedFilesService reviewed = project.getService(ReviewedFilesService.class);
+            reviewed.clear(project.getService(ViewService.class).getCurrent());
+            reviewed.refreshTree();
         }
     }
 
     private static boolean isReviewMode(AnActionEvent e) {
         Project project = e.getProject();
-        return project != null && project.getService(State.class).getReviewModeEnabled();
+        return project != null && toggles(project).isReviewMode();
+    }
+
+    /** The toggles of the current tab: each scope has its own. */
+    private static ScopeToggles toggles(@NotNull Project project) {
+        return project.getService(ViewService.class).currentToggles();
     }
 
     /** Presentation toggles (untracked/deleted files, "Group By") right-align via {@link RightAlignedToolbarAction},
      * away from the action icons (rollback, create patch, ...) on the left. */
-    public static class ShowUntrackedFilesAction extends ToggleAction implements RightAlignedToolbarAction {
+    public static class ShowUntrackedFilesAction extends DumbAwareToggleAction implements RightAlignedToolbarAction {
         public ShowUntrackedFilesAction() {
             super("Show Untracked Files", "Show untracked (unversioned) files in this project", AllIcons.Vcs.ShowUnversionedFiles);
         }
@@ -287,19 +308,19 @@ public class VcsTreeActions {
         public boolean isSelected(@NotNull AnActionEvent e) {
             Project project = e.getProject();
             if (project == null) return false;
-            return Boolean.TRUE.equals(project.getService(State.class).getShowUntrackedFiles());
+            return toggles(project).isShowUntrackedFiles();
         }
 
         @Override
         public void setSelected(@NotNull AnActionEvent e, boolean state) {
             Project project = e.getProject();
             if (project == null) return;
-            project.getService(State.class).setShowUntrackedFiles(state);
+            toggles(project).setShowUntrackedFiles(state);
             refreshChanges(project);
         }
     }
 
-    public static class ShowDeletedFilesAction extends ToggleAction implements RightAlignedToolbarAction {
+    public static class ShowDeletedFilesAction extends DumbAwareToggleAction implements RightAlignedToolbarAction {
         public ShowDeletedFilesAction() {
             super("Show Deleted Files", "Show locally deleted files in this project", AllIcons.Actions.Close);
         }
@@ -313,14 +334,14 @@ public class VcsTreeActions {
         public boolean isSelected(@NotNull AnActionEvent e) {
             Project project = e.getProject();
             if (project == null) return false;
-            return Boolean.TRUE.equals(project.getService(State.class).getShowDeletedFiles());
+            return toggles(project).isShowDeletedFiles();
         }
 
         @Override
         public void setSelected(@NotNull AnActionEvent e, boolean state) {
             Project project = e.getProject();
             if (project == null) return;
-            project.getService(State.class).setShowDeletedFiles(state);
+            toggles(project).setShowDeletedFiles(state);
             refreshChanges(project);
         }
     }
@@ -328,11 +349,12 @@ public class VcsTreeActions {
     private static void refreshChanges(@NotNull Project project) {
         ViewService viewService = project.getService(ViewService.class);
         if (viewService != null && !viewService.isDisposed()) {
+            viewService.save();
             viewService.collectChanges(true);
         }
     }
 
-    public static class SelectOpenedFileAction extends AnAction {
+    public static class SelectOpenedFileAction extends DumbAwareAction {
         public SelectOpenedFileAction() {
             super("Select Opened File", "Select the file currently open in the editor", AllIcons.General.Locate);
         }

@@ -1,3 +1,25 @@
+## [2026.3]
+
+### Added
+
+- Added [Review Mode to the Git Scope window](https://github.com/comod/git-scope-pro/issues/120) to keep track of
+  reviewed files, with an option to hide them (contributed in [#121](https://github.com/comod/git-scope-pro/pull/121))
+- The Git Scope gutter popup also steps through the IDE's own changes since the last commit
+- Clicking the selected file or folder in the Git Scope window again now unselects it
+
+### Changed
+
+- Each scope has its own Git Scope window toggles, with defaults for new scopes in the settings
+- Git Scope stays available while the IDE is indexing, in line with the coming JetBrains Focus platform
+
+### Fixes
+
+- Fixed the Git Scope gutter popup being drawn outside the editor when the change is near its edge or large
+- Fixed Copy in the Git Scope gutter popup copying the current lines instead of the old ones
+- Fixed file colors coming from the scope of another open project, such as a worktree inside the main checkout (based
+  on a fix by ke20 in [#122](https://github.com/comod/git-scope-pro/issues/122))
+- Fixed [the Git Scope window being empty in IntelliJ IDEA 2026.1.0](https://github.com/comod/git-scope-pro/issues/124)
+
 ## [2026.2.5]
 
 ### Added

@@ -15,11 +15,16 @@ import system.Defs
 
 /**
  * Handles showing diffs for specific ranges in the Git Scope gutter.
+ *
+ * @param title the title of the diff window
+ * @param baseTitle the title of the base side of the diff
  */
 class ScopeDiffViewer(
     private val project: Project,
     private val document: Document,
-    private val file: VirtualFile
+    private val file: VirtualFile,
+    private val title: String = "Git Scope Change",
+    private val baseTitle: String = "Base (Scope)",
 ) {
     companion object {
         private val LOG: Logger = Defs.getLogger(ScopeDiffViewer::class.java)
@@ -54,10 +59,10 @@ class ScopeDiffViewer(
 
             // Create diff request
             val request = SimpleDiffRequest(
-                "Git Scope Change",
+                title,
                 leftContent,
                 rightContent,
-                "Base (Scope)",
+                baseTitle,
                 "Current"
             )
 
